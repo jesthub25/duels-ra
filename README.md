@@ -1,7 +1,7 @@
 # DuelSira
 
 Jestron'un Duel plugininin yeni sürümü. Duel sandığı kaldırıldı, yerine **Duel Sırası** eklendi.
-Paper/Spigot **1.20.1+** · Java 17 · Gereken pluginler: **WorldEdit** (veya FAWE), **WorldGuard**.
+Paper/Spigot **1.20.1+** · Java 17 · Gereken pluginler: **WorldEdit** (veya FAWE), **WorldGuard**. İsteğe bağlı: **RoseAC**, **HubThat**.
 
 ## Özellikler
 
@@ -17,18 +17,23 @@ Paper/Spigot **1.20.1+** · Java 17 · Gereken pluginler: **WorldEdit** (veya FA
   - **15 saniye** içinde yanıt vermeyen taraf veya taraflar sıradan çıkarılır. Yanıt veren taraf sırada kalır.
 - Arenaların hepsi doluysa uyarı verir: *"Tüm arenalar dolu, boş arena bekleniyor"*. Hiç arena yoksa uyarır: *"Boş arena yok"*.
 
-### Arena sıfırlama (schem, akıllı)
-- `/duel olustur <isim>` komutu WorldEdit seçimini `plugins/DuelSira/arenas/<isim>.schem` olarak kaydeder.
-- **Her duel sonunda** arena bu ilk haline döner: kırılan veya konan bloklar düzelir, sandık içerikleri geri gelir. Yere düşen eşyalar, oklar ve tekneler silinir.
-- **Akıllı sıfırlama:** Arena önce schem ile karşılaştırılır. Ana thread'de sadece chunk snapshot alınır, karşılaştırma arka planda yapılır.
-  - **Hiçbir blok değişmediyse hiçbir şey yapıştırılmaz.**
-  - Değişiklik varsa sadece değişen 16×16×16 bölümler yapıştırılır. Çok fazla bölüm değiştiyse tek seferde tam yapıştırma yapılır.
-  - Sandık, tabela, fırın, huni gibi NBT değişiklikleri olaylarla takip edilir.
-  - Sıfırlama sırasında akan sıvı veya düşen blok olursa arena tekrar kontrol edilir.
-  - Aynı anda biten duellolar tick'lere yayılır, böylece lag yapmaz.
-  - Güvenlik için her 50 sıfırlamada bir tam yapıştırma yapılır. Bütün ayarlar `config.yml` içindeki `arena-reset` bölümünde.
-  - WorldEdit ile arenayı elle düzenlediysen `/duel arena <isim> sifirla` komutu arenayı zorla tam sıfırlar.
-- Sunucu duel ortasında çökerse, açılışta "kirli" kalan arenalar otomatik sıfırlanır.
+### RoseAC hile kontrolü bağlantısı
+RoseAC kuruluysa kendiliğinden bağlanır, ayar gerekmez. `/kontrol <oyuncu>` (veya menü, Discord) ile oyuncu kontrole çekilince:
+- **Duelde ise:** duel kazanansız biter. Rakibi **HubThat'te ayarlı spawn'a** gönderilir (`/setspawn`). HubThat yoksa `/duel setlobby` noktasına, o da yoksa dünyanın doğma noktasına gider. Kontrol edilenin eşyaları düşmez; kitli duelde kit alınıp kendi envanteri geri verilir.
+- **Sırada ise:** sıradan çıkarılır. Eşleşme sorusu açıksa rakibi sıranın başına döner.
+- Kontrol sürerken oyuncuya duel atılamaz, sıraya giremez. Kontrol iptal edilirse arenaya değil spawn'a döner.
+- RoseAC'nin iptal ettiği hileli vuruşlar duelde de işlemez.
+
+### Arena yedeği ve sıfırlama
+- `/duel olustur <isim>` komutu WorldEdit seçimini `plugins/DuelSira/arenas/<isim>.schem` olarak yedekler (en fazla 20 milyon blok, arenalar çakışamaz).
+- **Her duel sonunda** arena arka planda yedekle karşılaştırılır:
+  - Değişiklik yoksa hiçbir şey yazılmaz.
+  - Değişiklik varsa **yalnızca değişen bloklar** yazılır. Sandık, tabela, fırın gibi blokların içeriği de geri gelir.
+  - Yere düşen eşyalar, oklar, tekneler silinir. Hologram, zırh standı, çerçeve ve NPC'ler kalır; duel sürerken bunlar bozulamaz.
+- İş, tick başına en fazla `arena-reset.max-ms-per-tick` (3 ms) olacak şekilde yayılır: büyük arena ya da aynı anda biten duellolar sunucuyu takmaz.
+- Sunucu duel ortasında çökerse arena açılışta, oyuncuların envanteri girişte geri yüklenir.
+- `/duel arena <isim> sifirla` arenayı hemen, bütün sandık içerikleriyle birlikte sıfırlar.
+- Yedeği okunamayan arena kapatılır ve konsola yazılır; yedeksiz arenada duel başlamaz.
 
 ### Normal duel
 - `/duel <oyuncu>` komutu GUI açar. GUI'de arena, kit ve **Kuvvet I** (aç/kapat) seçilir. Kuvvet I açıksa duel boyunca iki oyuncuya da verilir; süt veya totem silerse geri gelir.
@@ -60,7 +65,7 @@ Paper/Spigot **1.20.1+** · Java 17 · Gereken pluginler: **WorldEdit** (veya FA
 `duel.admin.bypass`: duel sırasında komut engelini atlar.
 
 ## Kurulum
-1. `DuelSira-1.2.0.jar` dosyasını `plugins/` klasörüne at. WorldEdit ve WorldGuard da kurulu olmalı.
+1. `DuelSira-1.3.0.jar` dosyasını `plugins/` klasörüne at. WorldEdit ve WorldGuard da kurulu olmalı.
 2. Sunucuyu başlat.
 3. `//wand` ile arena alanını seç, `/duel olustur arena1` yaz, sonra `setspawn1` ve `setspawn2` ile spawnları ayarla.
 4. Lobide WorldGuard ile `pvp deny` olan bir bölge belirle. Örnek: `/rg flag spawn pvp deny`
@@ -77,13 +82,13 @@ Gerekenler: **JDK 17** ve **Maven 3.8+**.
 1. JDK 17 kur ([Adoptium Temurin 17](https://adoptium.net/temurin/releases/?version=17)). Kurulumda "Set JAVA_HOME" seçeneğini işaretle.
 2. Maven kur ([maven.apache.org/download.cgi](https://maven.apache.org/download.cgi)). Zip'i aç ve `bin` klasörünü PATH'e ekle.
 3. Kontrol et: `java -version` (17 görünmeli), `mvn -v`.
-4. `DuelSira-v1.2.0-source.zip` dosyasını aç ve klasöre gir (içinde `pom.xml` olan klasör).
+4. `DuelSira-v1.3.0-source.zip` dosyasını aç ve klasöre gir (içinde `pom.xml` olan klasör).
 5. Derle:
    ```
    mvn clean package
    ```
-6. Jar dosyası şuraya çıkar: `target/DuelSira-1.2.0.jar`
+6. Jar dosyası şuraya çıkar: `target/DuelSira-1.3.0.jar`
 
 IntelliJ IDEA ile: *File → Open → pom.xml → Open as Project*. Sağdaki Maven panelinde *Lifecycle → package* adımına çift tıkla.
 
-GitHub'a push edildiğinde Actions otomatik derler ve gerçek bir Paper 1.20.1 sunucusunda bot testlerini çalıştırır (`test/e2e.js`). `v*` etiketi atılırsa Release oluşturulur.
+GitHub'a push edildiğinde Actions otomatik derler ve gerçek bir Paper 1.20.1 sunucusunda bot testlerini çalıştırır (`test/e2e.js`, RoseAC ve HubThat ile `test/kontrol.js`). `v*` etiketi atılırsa Release oluşturulur.

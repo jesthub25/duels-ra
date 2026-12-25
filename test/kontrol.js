@@ -199,9 +199,21 @@ async function main() {
   check(states() === 0, 'Yedekler kullanilip silindi');
 
   // --- 7) Duel surerken duzgun kapanis
-  A.quit(); B.quit();
+  await kitDuel();
+  cmd('setblock 115 -60 115 minecraft:gold_block');
+  await sleep(500);
+  check(await stopServer(), 'Sunucu duel ortasinda duzgun kapandi');
+  check(states() === 0 && !fs.existsSync(path.join(plugins, 'DuelSira/arenas/test1.dirty')), 'Kapanista envanterler verildi, arena sifirlandi');
+  await sleep(1000);
+  check(await startServer(), 'Sunucu acildi');
+  check(await cmdExpect('forceload add 100 100 120 120', /force loaded/), 'Arena yuklendi');
   await sleep(1500);
-  check(await stopServer(), 'Sunucu duzgun kapandi');
+  check(await test('if block 115 -60 115 minecraft:air'), 'Kapanista geri yuklenen arena kaydedilmis');
+  A = await makeBot('BotA');
+  check(await until(() => count(A, 'apple') === 2 && count(A, 'iron_sword') === 0) && !inArena(A), 'Oyuncu kendi envanteriyle, arena disinda');
+  A.quit();
+  await sleep(1000);
+  check(await stopServer(), 'Sunucu kapandi');
 }
 
 run(main);

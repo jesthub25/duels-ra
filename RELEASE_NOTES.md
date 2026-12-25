@@ -1,3 +1,32 @@
+## DuelSira v1.3.0
+
+### RoseAC hile kontrolü bağlantısı
+- Duelde kontrole çekilen oyuncunun dueli kazanansız biter, rakibi HubThat'te ayarlı spawn'a gönderilir.
+- Duel sırasındaki oyuncu kontrole çekilince sıradan çıkarılır, eşleştiği rakip sıranın başına döner.
+- Kontrol sürerken duel atılamaz, sıraya girilemez. Kontrol iptal edilince oyuncu arenaya değil spawn'a döner.
+- RoseAC'de değişiklik gerekmez; RoseAC ya da HubThat yoksa plugin eskisi gibi çalışır.
+
+### Arena yedek sistemi yenilendi
+- 16x16x16 bölüm yerine **yalnızca değişen bloklar** yazılır.
+- Bütün iş tick başına süre sınırıyla (`arena-reset.max-ms-per-tick`, 3 ms) yayılır. Eskiden bir arenanın bütün görüntüsü ve yazımı tek tick'e biniyordu.
+- WorldEdit panosu bellekte tutulmaz, blok başına 2 baytlık şablon tutulur.
+- Yedek önce geçici dosyaya yazılır; yazarken çökme yedeği bozmaz. Sıfırlama hata verirse tekrar denenir, arena kirli işaretli kalır.
+- Çakışan ve aşırı büyük arenalar reddedilir. `smart`, `full-threshold` ve `max-operations-per-tick` ayarları kalktı.
+
+### Düzeltilen hatalar
+- RoseAC'nin iptal ettiği hileli vuruşlar duelde yeniden açılıyordu.
+- Kitli duelde imleçte ya da üretim gözünde tutulan, yere atılan veya ender sandığına konan kit eşyası dışarı çıkarılabiliyordu.
+- Eşyaların düştüğü duelde imleçte tutulan eşya, oyundan çıkınca kaybedilmiyordu; ender sandığına eşya saklanabiliyordu.
+- Kitli duelden hemen sonra sunucu çökerse envanter kaybolabiliyordu. Okunamayan envanter yedeği siliniyordu, artık saklanıyor.
+- Duelde sunucu çökerse süresiz Kuvvet I oyuncuda kalıyordu.
+- Arena sıfırlanamasa da temiz sayılıyordu. Kırılıp aynı yere konan sandığın içeriği geri gelmiyordu.
+- Sıfırlama arenadaki hologramları siliyordu; duelde çerçeve, tablo ve zırh standı kalıcı olarak bozulabiliyordu.
+- Arenadan dışarı su/lav akabiliyor, patlama arenanın dışını kırabiliyordu.
+- `max-concurrent-duels` duel sırasında uygulanmıyordu.
+- Pvp kapalı bölgedeki arenada her vuruşta WorldGuard'ın "PvP yapamazsın" yazısı çıkıyordu.
+- Arena yapan yetkili arenada çıkıp girince lobiye atılıyordu.
+- Duel geçmişi her sayfada yüzlerce oyuncu dosyası okuyabiliyordu. Sıra NPC'si yavru ya da binicili çıkabiliyordu.
+
 ## DuelSira v1.2.0
 
 - **Kuvvet I seçeneği:** `/duel <oyuncu>` menüsünde Kuvvet I aç/kapat düğmesi var. Açıksa duel boyunca iki oyuncuya da Kuvvet I verilir; süt, totem veya `/effect clear` silerse otomatik geri gelir. Duel bitince kaldırılır.

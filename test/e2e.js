@@ -374,7 +374,7 @@ async function main() {
   const clash = waitChat(A, /test1 arenasıyla çakışıyor/);
   A.chat('/duel olustur cakisan');
   check(await clash, 'Cakisan arena reddedildi');
-  cmd('tp BotA 250 -50 250');
+  cmd('tp BotA 255 -60 235');
   await sleep(4000);
   await select('200,-61,200', '299,-32,299');
   const bigReady = waitConsole(/Arena 'buyuk' yedegi hazir/, 60000);
