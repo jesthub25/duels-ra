@@ -221,11 +221,18 @@ public final class GuiManager {
         });
     }
 
+    /** Adi bilinen oyuncular: gecmis sayfasi her acilista yuzlerce oyuncu dosyasi okumasin. */
+    private static final Map<String, String> NAMES = new HashMap<>();
+
     private static String nameOf(String uuid) {
         if (uuid == null) return Msg.raw("none");
+        String known = NAMES.get(uuid);
+        if (known != null) return known;
         try {
-            OfflinePlayer op = Bukkit.getOfflinePlayer(UUID.fromString(uuid));
-            return op.getName() == null ? Msg.raw("unknown") : op.getName();
+            String name = Bukkit.getOfflinePlayer(UUID.fromString(uuid)).getName();
+            if (name == null) return Msg.raw("unknown");
+            NAMES.put(uuid, name);
+            return name;
         } catch (IllegalArgumentException e) {
             return Msg.raw("unknown");
         }

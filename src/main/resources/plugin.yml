@@ -5,6 +5,7 @@ api-version: '1.20'
 author: Jestron
 description: Duel ve Duel Sirasi (NPC + WorldGuard) plugini
 depend: [WorldEdit, WorldGuard]
+softdepend: [RoseAC, HubThat]
 
 commands:
   duel:

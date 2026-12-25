@@ -33,7 +33,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -51,6 +50,8 @@ public final class DuelManager {
     private final Set<DuelInstance> duels = new HashSet<>();
     private final Map<UUID, PlayerState> states = new HashMap<>();
     private final Set<UUID> pendingReturn = new HashSet<>();
+    /** Duelden hile kontrolune alinanlar; oyun modu ve ucusu kontrol bitince geri verilir. */
+    private final Map<UUID, PlayerState> pulled = new HashMap<>();
     private final Map<UUID, DuelRequest> requestsByTarget = new HashMap<>();
     private final Map<UUID, DuelRequest> requestsByChallenger = new HashMap<>();
     private final Set<UUID> requestsDisabled = new HashSet<>();
@@ -97,7 +98,8 @@ public final class DuelManager {
         return true;
     }
 
-    private boolean atCapacity() {
+    /** Ayni anda oynanabilecek duel siniri doldu mu. */
+    public boolean atCapacity() {
         int max = plugin.getConfig().getInt("settings.max-concurrent-duels", 50);
         return max > 0 && duels.size() >= max;
     }
@@ -139,6 +141,14 @@ public final class DuelManager {
         }
         if (isInDuel(target.getUniqueId()) || plugin.getQueueManager().isInMatch(target.getUniqueId())) {
             Msg.send(challenger, "target-busy", "player", target.getName());
+            return false;
+        }
+        if (plugin.isInControl(challenger)) {
+            Msg.send(challenger, "you-in-control");
+            return false;
+        }
+        if (plugin.isInControl(target)) {
+            Msg.send(challenger, "target-in-control", "player", target.getName());
             return false;
         }
         if (!isRequestsEnabled(target.getUniqueId())) {
@@ -253,6 +263,14 @@ public final class DuelManager {
             Msg.send(target, "target-busy", "player", challenger.getName());
             return;
         }
+        if (plugin.isInControl(target)) {
+            Msg.send(target, "you-in-control");
+            return;
+        }
+        if (plugin.isInControl(challenger)) {
+            Msg.send(target, "target-in-control", "player", challenger.getName());
+            return;
+        }
         if (atCapacity()) {
             Msg.send(target, "server-full");
             Msg.send(challenger, "server-full");
@@ -315,6 +333,9 @@ public final class DuelManager {
         if (a == null || b == null || !a.isOnline() || !b.isOnline() || a.isDead() || b.isDead()) {
             return false;
         }
+        if (isInDuel(a.getUniqueId()) || isInDuel(b.getUniqueId()) || plugin.isInControl(a) || plugin.isInControl(b)) {
+            return false;
+        }
         if (arena.getState() != Arena.State.FREE && arena.getState() != Arena.State.RESERVED) {
             return false;
         }
@@ -338,15 +359,19 @@ public final class DuelManager {
         plugin.getArenaManager().occupy(arena);
         DuelInstance duel = new DuelInstance(type, a.getUniqueId(), b.getUniqueId(), arena, kitName, itemsDrop, strength);
 
+        // Once ikisi de siradan ciksin: biri cikarilirken digeri baskasiyla eslesmesin
+        plugin.getQueueManager().removeBecauseDuelStarted(a, b);
         for (Player p : new Player[]{a, b}) {
-            plugin.getQueueManager().removeBecauseDuelStarted(p);
+            finishPull(p);
             cancelRequestsInvolving(p.getUniqueId());
             plugin.getGuiManager().clearSession(p.getUniqueId());
             p.closeInventory();
             PlayerState st = PlayerState.capture(p, kit != null);
             states.put(p.getUniqueId(), st);
-            if (st.hasInventory()) persistState(p.getUniqueId(), st);
+            // Sunucu cokerse giriste geri yuklenir (kitli duelde envanter, hepsinde oyun modu ve efekt temizligi)
+            persistState(p.getUniqueId(), st);
             if (p.isInsideVehicle()) p.leaveVehicle();
+            p.eject();
             prepare(p);
             if (kit != null) kit.apply(p);
             if (strength) applyStrength(p);
@@ -502,6 +527,7 @@ public final class DuelManager {
         boolean persisted = !states.containsKey(u) && stateFile(u).exists();
         if (!pending && !persisted) return;
         Location lobby = plugin.getLobbyLocation();
+        if (lobby == null) lobby = plugin.getHubThatSpawn(p.getWorld());
         if (lobby != null) e.setRespawnLocation(lobby);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (!p.isOnline() || p.isDead()) return;
@@ -521,7 +547,8 @@ public final class DuelManager {
             case FIGHT -> {
                 duel.getSnapshots().put(u, snapshot(p));
                 if (duel.isItemsDrop() && !p.isDead()) {
-                    // Kacan oyuncu esyalarini arenaya birakir
+                    // Kacan oyuncu esyalarini arenaya birakir (imlectekiler ve uretim gozundekiler dahil)
+                    emptyHands(p);
                     Location loc = p.getLocation();
                     for (ItemStack it : p.getInventory().getContents()) {
                         if (it != null && !it.getType().isAir()) {
@@ -552,7 +579,8 @@ public final class DuelManager {
             restoreAndReturn(p);
             return;
         }
-        if (plugin.getArenaManager().getArenaAt(p.getLocation()) != null) {
+        // Arena yapan yetkili girip cikinca lobiye atilmasin
+        if (!p.hasPermission("duel.admin") && plugin.getArenaManager().getArenaAt(p.getLocation()) != null) {
             sendToLobby(p);
         }
     }
@@ -579,7 +607,7 @@ public final class DuelManager {
         winner.sendTitle(Msg.raw("win-title"), Msg.raw("win-subtitle", "player", loser == null ? "?" : loser.getName()), 5, 50, 10);
         winner.playSound(winner.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1f, 1f);
         Msg.send(winner, "duel-won", "player", loser == null ? "?" : loser.getName());
-        heal(winner);
+        if (!winner.isDead()) heal(winner);
         winner.setFireTicks(0);
 
         int delay = duel.isItemsDrop()
@@ -633,6 +661,79 @@ public final class DuelManager {
         releaseIfEmpty(duel);
     }
 
+    // ================================================================== Hile kontrolu (RoseAC)
+
+    /**
+     * Duelden kontrole alindi: duel kazanansiz biter, rakibi HubThat spawn'ina gider.
+     * Kontroldeki oyuncu isinlanmaz (yerini RoseAC belirler); kit alinip kendi envanteri geri verilir.
+     */
+    public void pullForControl(Player p) {
+        UUID u = p.getUniqueId();
+        cancelRequestsInvolving(u);
+        DuelInstance duel = byPlayer.get(u);
+        if (duel == null) return;
+        DuelInstance.Phase before = duel.getPhase();
+        duel.setPhase(DuelInstance.Phase.ENDED);
+        duel.cancelTasks();
+        Player rival = before == DuelInstance.Phase.ENDED ? null : duel.getOpponentPlayer(u);
+        if (before == DuelInstance.Phase.FIGHT) {
+            duel.getSnapshots().put(u, snapshot(p));
+            if (rival != null) duel.getSnapshots().put(rival.getUniqueId(), snapshot(rival));
+            saveHistory(duel, null, null);
+        }
+
+        detach(u);
+        PlayerState st = takeState(p);
+        clean(p);
+        if (st != null) {
+            st.restoreInventory(p);
+            pulled.put(u, st);
+        }
+        forgetState(p, st);
+        Msg.send(p, "control-duel-ended");
+
+        if (rival != null && byPlayer.get(rival.getUniqueId()) == duel) {
+            detach(rival.getUniqueId());
+            rival.sendTitle(Msg.raw("control-title"), Msg.raw("control-subtitle", "player", p.getName()), 5, 50, 10);
+            Msg.send(rival, "control-opponent", "player", p.getName());
+            if (rival.isDead()) {
+                pendingReturn.add(rival.getUniqueId());
+            } else {
+                restore(rival);
+                Location spawn = spawnFor(rival);
+                if (spawn == null || !rival.teleport(spawn)) sendToLobby(rival);
+            }
+        }
+        releaseIfEmpty(duel);
+    }
+
+    /** Duelden kontrole alinmis ve kontrolu henuz kapanmamis mi. */
+    public boolean wasPulled(UUID u) {
+        return pulled.containsKey(u);
+    }
+
+    /** HubThat spawn'i, yoksa /duel setlobby, o da yoksa ana dunyanin dogma noktasi. */
+    public Location spawnFor(Player p) {
+        Location l = plugin.getHubThatSpawn(p.getWorld());
+        if (l == null) l = plugin.getLobbyLocation();
+        return l != null ? l : Bukkit.getWorlds().get(0).getSpawnLocation();
+    }
+
+    /** Kontrol bitti: oyun modu ve ucusu geri verilir, arenada kaldiysa cikarilir. */
+    private void finishPull(Player p) {
+        PlayerState st = pulled.remove(p.getUniqueId());
+        if (st != null) st.restoreMode(p);
+    }
+
+    private void checkPulled() {
+        for (UUID u : new ArrayList<>(pulled.keySet())) {
+            Player p = Bukkit.getPlayer(u);
+            if (p == null || p.isDead() || plugin.isInControl(p)) continue;
+            finishPull(p);
+            if (!isInDuel(u) && plugin.getArenaManager().getArenaAt(p.getLocation()) != null) p.teleport(spawnFor(p));
+        }
+    }
+
     private void detach(UUID u) {
         byPlayer.remove(u);
     }
@@ -641,6 +742,7 @@ public final class DuelManager {
         if (byPlayer.get(duel.getP1()) == duel || byPlayer.get(duel.getP2()) == duel) return;
         if (!duels.remove(duel)) return;
         duel.cancelTasks();
+        duel.removeDrops();
         plugin.getArenaManager().release(duel.getArena());
     }
 
@@ -673,25 +775,61 @@ public final class DuelManager {
 
     /** Kaydedilen durumu geri yukler, iyilestirir ve lobiye yollar. */
     private void restoreAndReturn(Player p, boolean runHubCommand) {
-        UUID u = p.getUniqueId();
-        PlayerState st = states.remove(u);
-        File f = stateFile(u);
+        restore(p);
+        sendToLobby(p, runHubCommand);
+    }
+
+    /** Duel oncesi durum: envanter (kitli duel), oyun modu; efektler silinir, can dolar. */
+    private void restore(Player p) {
+        PlayerState st = takeState(p);
+        clean(p);
+        if (st != null) {
+            st.restoreInventory(p);
+            if (plugin.isInControl(p)) pulled.put(p.getUniqueId(), st); // modu kontrol bitince
+            else st.restoreMode(p);
+        }
+        forgetState(p, st);
+    }
+
+    private PlayerState takeState(Player p) {
+        PlayerState st = states.remove(p.getUniqueId());
+        File f = stateFile(p.getUniqueId());
         if (st == null && f.exists()) {
             try {
                 st = PlayerState.load(f);
             } catch (Exception ex) {
-                plugin.getLogger().log(Level.SEVERE, "Kayitli envanter okunamadi: " + p.getName(), ex);
+                File keep = new File(stateFolder, f.getName() + ".bozuk");
+                plugin.getLogger().log(Level.SEVERE, "Kayitli envanter okunamadi: " + p.getName() + ", dosya saklandi: " + keep.getName(), ex);
+                if (!f.renameTo(keep)) plugin.getLogger().severe(f.getName() + " tasinamadi.");
             }
         }
+        return st;
+    }
+
+    /** Geri verilen envanter once oyuncu dosyasina yazilir, yedek sonra silinir: arada cokme esya kaybettirmez. */
+    private void forgetState(Player p, PlayerState st) {
+        File f = stateFile(p.getUniqueId());
+        if (!f.exists()) return;
+        if (st != null && st.hasInventory()) p.saveData();
+        if (!f.delete()) plugin.getLogger().warning("Durum dosyasi silinemedi: " + f.getName());
+    }
+
+    private void clean(Player p) {
+        emptyHands(p);
         for (PotionEffect e : p.getActivePotionEffects()) p.removePotionEffect(e.getType());
         p.setFireTicks(0);
+        p.setFreezeTicks(0);
         p.setFallDistance(0f);
         if (!p.isDead()) heal(p);
-        if (st != null) st.restore(p);
-        if (f.exists() && !f.delete()) {
-            plugin.getLogger().warning("Durum dosyasi silinemedi: " + f.getName());
-        }
-        sendToLobby(p, runHubCommand);
+    }
+
+    /** Imlecteki ve uretim gozundeki esyalar envantere doner: kit esyasi disari cikamaz, dusurulecek esya saklanamaz. */
+    private static void emptyHands(Player p) {
+        p.closeInventory();
+        ItemStack cursor = p.getItemOnCursor();
+        if (cursor == null || cursor.getType().isAir()) return;
+        p.setItemOnCursor(null);
+        for (ItemStack left : p.getInventory().addItem(cursor).values()) p.getWorld().dropItem(p.getLocation(), left);
     }
 
     public void sendToLobby(Player p) {
@@ -700,9 +838,10 @@ public final class DuelManager {
 
     /**
      * Lobiye gonderir: lobby ayarliysa oraya isinlar, hub-command ayarliysa calistirir.
-     * Ikisi de yoksa / ise yaramazsa ana dunya spawn'ina isinlar.
+     * Ikisi de yoksa / ise yaramazsa HubThat spawn'ina, o da yoksa ana dunyanin dogma noktasina isinlar.
      */
     public void sendToLobby(Player p, boolean runHubCommand) {
+        if (plugin.isInControl(p)) return; // yerini RoseAC belirler
         String cmd = plugin.getConfig().getString("settings.hub-command", "");
         Location lobby = plugin.getLobbyLocation();
         boolean enabled = plugin.isEnabled();
@@ -710,7 +849,7 @@ public final class DuelManager {
         if (lobby != null) {
             p.teleport(lobby);
         } else if (!hasCmd) {
-            p.teleport(Bukkit.getWorlds().get(0).getSpawnLocation());
+            p.teleport(spawnFor(p));
         }
         if (hasCmd) {
             p.performCommand(cmd.startsWith("/") ? cmd.substring(1) : cmd);
@@ -720,8 +859,7 @@ public final class DuelManager {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (p.isOnline() && !p.isDead() && !isInDuel(p.getUniqueId())
                     && plugin.getArenaManager().getArenaAt(p.getLocation()) != null) {
-                Location fallback = lobby != null ? lobby : Bukkit.getWorlds().get(0).getSpawnLocation();
-                p.teleport(fallback);
+                p.teleport(lobby != null ? lobby : spawnFor(p));
             }
         }, 5L);
     }
@@ -741,11 +879,14 @@ public final class DuelManager {
     // ================================================================== Sinir kontrolu
 
     private void borderTick() {
+        if (!pulled.isEmpty()) checkPulled();
         if (byPlayer.isEmpty()) return;
-        for (Map.Entry<UUID, DuelInstance> en : byPlayer.entrySet()) {
-            Player p = Bukkit.getPlayer(en.getKey());
-            if (p == null || p.isDead()) continue;
-            DuelInstance d = en.getValue();
+        // Kopya: isinlanma olaylari listeyi degistirebilir
+        for (UUID u : new ArrayList<>(byPlayer.keySet())) {
+            Player p = Bukkit.getPlayer(u);
+            if (p == null || p.isDead() || plugin.checkControl(p)) continue;
+            DuelInstance d = byPlayer.get(u);
+            if (d == null) continue;
             if (!d.getArena().isInside(p.getLocation())) {
                 Location spawn = d.getP1().equals(p.getUniqueId()) ? d.getArena().getSpawn1() : d.getArena().getSpawn2();
                 if (spawn != null) {
@@ -766,19 +907,24 @@ public final class DuelManager {
             d.setPhase(DuelInstance.Phase.ENDED);
             d.cancelTasks();
         }
-        for (Iterator<Map.Entry<UUID, DuelInstance>> it = byPlayer.entrySet().iterator(); it.hasNext(); ) {
-            Map.Entry<UUID, DuelInstance> en = it.next();
-            it.remove();
-            Player p = Bukkit.getPlayer(en.getKey());
+        List<UUID> playing = new ArrayList<>(byPlayer.keySet());
+        byPlayer.clear();
+        for (UUID u : playing) {
+            Player p = Bukkit.getPlayer(u);
             if (p != null && !p.isDead()) {
                 Msg.send(p, "duel-cancelled-reload");
                 restoreAndReturn(p);
             }
         }
+        for (UUID u : new ArrayList<>(pulled.keySet())) {
+            Player p = Bukkit.getPlayer(u);
+            if (p != null) finishPull(p);
+        }
+        for (DuelInstance d : duels) d.removeDrops();
         duels.clear();
         // Olu oyuncularin kit envanteri states/ klasorunde kaliyor -> girislerinde geri yuklenir
         for (Map.Entry<UUID, PlayerState> en : states.entrySet()) {
-            if (en.getValue().hasInventory()) persistState(en.getKey(), en.getValue());
+            persistState(en.getKey(), en.getValue());
         }
     }
 }

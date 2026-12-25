@@ -1,12 +1,15 @@
 package org.jestron.duelsira.duel;
 
 import org.bukkit.Bukkit;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitTask;
 import org.jestron.duelsira.arena.Arena;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public final class DuelInstance {
@@ -22,6 +25,8 @@ public final class DuelInstance {
     private final boolean itemsDrop;
     private final boolean strength;
     private final Map<UUID, String> snapshots = new HashMap<>(4);
+    /** Kitli duelde yere atilan esyalar: duel bitince silinir. */
+    private final Set<UUID> drops = new HashSet<>();
     private Phase phase = Phase.COUNTDOWN;
     private long fightStart;
     private BukkitTask countdownTask;
@@ -52,6 +57,18 @@ public final class DuelInstance {
     long getFightStart() { return fightStart; }
     void setFightStart(long t) { this.fightStart = t; }
     Map<UUID, String> getSnapshots() { return snapshots; }
+
+    public void addDrop(Entity item) {
+        drops.add(item.getUniqueId());
+    }
+
+    void removeDrops() {
+        for (UUID u : drops) {
+            Entity e = Bukkit.getEntity(u);
+            if (e != null) e.remove();
+        }
+        drops.clear();
+    }
 
     void setCountdownTask(BukkitTask t) { this.countdownTask = t; }
     void setEndTask(BukkitTask t) { this.endTask = t; }

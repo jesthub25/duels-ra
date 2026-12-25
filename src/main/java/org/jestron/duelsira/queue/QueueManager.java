@@ -139,6 +139,10 @@ public final class QueueManager {
             Msg.send(p, "you-are-busy");
             return;
         }
+        if (plugin.isInControl(p)) {
+            Msg.send(p, "you-in-control");
+            return;
+        }
         if (!worldGuard.isPvpDenied(p)) {
             Msg.send(p, "queue-need-safe-region");
             return;
@@ -178,17 +182,24 @@ public final class QueueManager {
         return true;
     }
 
-    /** Normal duel basladiginda: siradan/eslesmeden sessizce cikar. */
-    public void removeBecauseDuelStarted(Player p) {
+    /** Duel basliyor: ikisi de siradan ve eslesmeden cikar. */
+    public void removeBecauseDuelStarted(Player... starting) {
+        for (Player p : starting) {
+            if (removeFromQueue(p.getUniqueId())) Msg.send(p, "queue-left-duel");
+        }
+        for (Player p : starting) {
+            Match m = matches.get(p.getUniqueId());
+            if (m != null) cancelMatchByLeaver(m, p.getUniqueId());
+        }
+    }
+
+    /** RoseAC hile kontrolune alindi: siradan ya da eslesmeden cikar. */
+    public void pullForControl(Player p) {
         UUID u = p.getUniqueId();
         Match m = matches.get(u);
-        if (m != null) {
-            cancelMatchByLeaver(m, u);
-            return;
-        }
-        if (removeFromQueue(u)) {
-            Msg.send(p, "queue-left-duel");
-        }
+        if (m == null && !removeFromQueue(u)) return;
+        Msg.send(p, "queue-left-control");
+        if (m != null) cancelMatchByLeaver(m, u);
     }
 
     public void handleQuit(Player p) {
@@ -264,6 +275,7 @@ public final class QueueManager {
             }
             if (first == null) return;
 
+            if (plugin.getDuelManager().atCapacity()) return;
             Arena arena = plugin.getArenaManager().findRandomFree();
             if (arena == null) return; // arenalar dolu: periyodik action bar uyarir
 
@@ -400,6 +412,7 @@ public final class QueueManager {
     private void requeueFront(Player p) {
         UUID u = p.getUniqueId();
         if (!p.isOnline() || queued.contains(u) || matches.containsKey(u) || plugin.getDuelManager().isInDuel(u)) return;
+        if (plugin.isInControl(p)) return;
         if (!worldGuard.isPvpDenied(p)) {
             Msg.send(p, "queue-left-pvp");
             return;
@@ -421,11 +434,11 @@ public final class QueueManager {
                 removeFromQueue(u);
                 continue;
             }
-            checkRegion(p);
+            if (!plugin.checkControl(p)) checkRegion(p);
         }
         for (UUID u : new HashSet<>(matches.keySet())) {
             Player p = Bukkit.getPlayer(u);
-            if (p != null) checkRegion(p);
+            if (p != null && !plugin.checkControl(p)) checkRegion(p);
         }
         tryMatch();
         if (tickCounter % 2 != 0) return;

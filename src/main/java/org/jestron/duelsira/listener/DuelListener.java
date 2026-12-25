@@ -1,7 +1,9 @@
 package org.jestron.duelsira.listener;
 
+import com.sk89q.worldguard.bukkit.protection.events.DisallowedPVPEvent;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
 import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -13,16 +15,23 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.EntityPotionEffectEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.inventory.InventoryPickupItemEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
+import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.projectiles.ProjectileSource;
 import org.jestron.duelsira.DuelSira;
 import org.jestron.duelsira.duel.DuelInstance;
@@ -39,10 +48,12 @@ public final class DuelListener implements Listener {
 
     private final DuelSira plugin;
     private final DuelManager duels;
+    private final NamespacedKey kitDrop;
 
     public DuelListener(DuelSira plugin) {
         this.plugin = plugin;
         this.duels = plugin.getDuelManager();
+        this.kitDrop = new NamespacedKey(plugin, "kit_drop");
     }
 
     private static Player attackerOf(Entity damager) {
@@ -56,9 +67,30 @@ public final class DuelListener implements Listener {
 
     // ------------------------------------------------------------------ Hasar
 
+    /** Anticheat'in (RoseAC: LOW) iptal ettigi vurus; bolge ve klan eklentileri daha sonra calisir. */
+    private EntityDamageByEntityEvent refused;
+
+    /** RoseAC'den sonra yuklendigimiz icin (softdepend) ayni oncelikte ondan sonra calisir. */
+    @EventHandler(priority = EventPriority.LOW)
+    public void onRefusedHit(EntityDamageByEntityEvent e) {
+        if (duels.hasActiveDuels()) refused = e.isCancelled() ? e : null;
+    }
+
+    /** WorldGuard pvp=deny bolgesindeki arenada rakipler dovusebilir; "PvP yapamazsin" yazisi da cikmaz. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onRegionPvp(DisallowedPVPEvent e) {
+        if (!duels.hasActiveDuels()) return;
+        DuelInstance d = duels.getDuel(e.getAttacker().getUniqueId());
+        if (d != null && d.getPhase() == DuelInstance.Phase.FIGHT && d == duels.getDuel(e.getDefender().getUniqueId())) {
+            e.setCancelled(true);
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPvp(EntityDamageByEntityEvent e) {
         if (!duels.hasActiveDuels()) return;
+        boolean cheat = refused == e;
+        refused = null;
         if (!(e.getEntity() instanceof Player victim)) return;
         Player attacker = attackerOf(e.getDamager());
         if (attacker == null || attacker.equals(victim)) return;
@@ -66,8 +98,8 @@ public final class DuelListener implements Listener {
         DuelInstance da = duels.getDuel(attacker.getUniqueId());
         if (dv == null && da == null) return;
         if (dv != null && dv == da && dv.getPhase() == DuelInstance.Phase.FIGHT) {
-            // Rakipler birbirine her zaman vurabilir (arena bolgesinin pvp ayarindan bagimsiz)
-            e.setCancelled(false);
+            // Rakipler birbirine her zaman vurabilir (bolge ve klan ayarindan bagimsiz), hileli vurus haric
+            if (!cheat) e.setCancelled(false);
         } else {
             // Duel disindan mudahale / duel'deki oyuncunun disariya vurmasi engellenir
             e.setCancelled(true);
@@ -126,6 +158,56 @@ public final class DuelListener implements Listener {
         if (d.getPhase() != DuelInstance.Phase.FIGHT || !d.getArena().contains(e.getBlock())) {
             e.setCancelled(true);
         }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBucketFill(PlayerBucketFillEvent e) {
+        if (!duels.hasActiveDuels()) return;
+        DuelInstance d = duels.getDuel(e.getPlayer().getUniqueId());
+        if (d != null && (d.getPhase() != DuelInstance.Phase.FIGHT || !d.getArena().contains(e.getBlock()))) {
+            e.setCancelled(true);
+        }
+    }
+
+    // ------------------------------------------------------------------ Esya kacirma
+
+    /** Duelde ender sandigina ya da arena disindaki sandiga esya saklanamaz. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onOpen(InventoryOpenEvent e) {
+        if (!duels.hasActiveDuels()) return;
+        DuelInstance d = duels.getDuel(e.getPlayer().getUniqueId());
+        if (d == null) return;
+        Location at = e.getInventory().getLocation();
+        if (e.getInventory().getType() == InventoryType.ENDER_CHEST || at != null && !d.getArena().isInside(at)) {
+            e.setCancelled(true);
+            if (e.getPlayer() instanceof Player p) Msg.send(p, "storage-blocked");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onDrop(PlayerDropItemEvent e) {
+        if (!duels.hasActiveDuels()) return;
+        DuelInstance d = duels.getDuel(e.getPlayer().getUniqueId());
+        if (d == null) return;
+        if (d.getPhase() == DuelInstance.Phase.COUNTDOWN) {
+            e.setCancelled(true);
+        } else if (d.isKit()) {
+            // Kit esyasi sunucuya karismasin: baskasi alamaz, duel bitince silinir
+            e.getItemDrop().getPersistentDataContainer().set(kitDrop, PersistentDataType.BYTE, (byte) 1);
+            d.addDrop(e.getItemDrop());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPickup(EntityPickupItemEvent e) {
+        if (!e.getItem().getPersistentDataContainer().has(kitDrop, PersistentDataType.BYTE)) return;
+        DuelInstance d = duels.getDuel(e.getEntity().getUniqueId());
+        if (d == null || !d.isKit()) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onHopper(InventoryPickupItemEvent e) {
+        if (e.getItem().getPersistentDataContainer().has(kitDrop, PersistentDataType.BYTE)) e.setCancelled(true);
     }
 
     /** Kuvvet I'li duelde sut/totem vb. efekti silerse geri verilir. */

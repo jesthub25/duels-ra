@@ -20,7 +20,7 @@ settings:
   strength-default: false
   # Ayni anda en fazla kac duel (0 = sinirsiz)
   max-concurrent-duels: 50
-  # Duel bitince calistirilacak komut (oyuncu adina). Bos birakilirsa sadece lobby'e isinlanir.
+  # Duel bitince calistirilacak komut (oyuncu adina). Bos birakilirsa lobby'e, o yoksa HubThat spawn'ina isinlanir.
   # /duel setlobby ile ayarlanan lobby varsa once oraya isinlanir, sonra bu komut calisir.
   hub-command: "hub"
   # Olen oyuncu otomatik respawn olsun mu
@@ -35,19 +35,15 @@ settings:
   # Arena sifirlama surelerini konsola yaz
   debug: false
 
-# Duel sonu arena sifirlama (schem)
+# Duel sonu arena sifirlama (yedekten geri yukleme)
+#  - Arena arka planda yedekle karsilastirilir. Degisiklik yoksa hicbir sey yazilmaz.
+#  - Degisiklik varsa yalnizca degisen bloklar yazilir.
 arena-reset:
-  # Akilli sifirlama: arena once arka planda schem ile karsilastirilir.
-  #  - Hicbir blok degismediyse hicbir sey yapistirilmaz (sunucu hic yorulmaz).
-  #  - Degisiklik varsa sadece degisen 16x16x16 bolumler yapistirilir.
-  # false = her duel sonunda tum arena yapistirilir (eski davranis).
-  smart: true
-  # Degisen bolum orani bunu gecerse tum arena tek seferde yapistirilir (0.0 - 1.0)
-  full-threshold: 0.6
-  # Guvenlik: her N sifirlamada bir tum arena yapistirilir (0 = kapali)
+  # Sifirlamalarin toplam olarak bir tick'te kullanabilecegi sure (milisaniye). Bir tick 50 ms'dir.
+  # Buyuk arenalar ve ayni anda biten duellolar bu sinirla tick'lere yayilir.
+  max-ms-per-tick: 3
+  # Guvenlik: her N sifirlamada bir sandik, tabela gibi butun icerikli bloklar da yeniden yazilir (0 = kapali)
   full-reset-every: 50
-  # Ayni tick'te en fazla kac kontrol/yapistirma islemi (ayni anda biten duellolar lag yapmasin)
-  max-operations-per-tick: 1
 
 # Duel sirasi (NPC'ye sag tik)
 queue:
@@ -133,6 +129,13 @@ messages:
   duel-cancelled-reload: "&cSunucu/plugin yeniden başlatıldığı için duel iptal edildi."
   border-warning: "&c&lUYARI: &cDuel alanından çıkamazsın!"
   command-blocked: "&cDuel sırasında komut kullanamazsın."
+  storage-blocked: "&cDuelde eşya saklayamazsın!"
+  you-in-control: "&cHile kontrolü sürerken duel atamazsın."
+  target-in-control: "&e{player} &cşu an hile kontrolünde."
+  control-duel-ended: "&eHile kontrolü başladığı için duelin sonlandırıldı."
+  control-title: "&e&lDUEL BİTTİ"
+  control-subtitle: "&f{player} &7hile kontrolüne alındı"
+  control-opponent: "&e{player} &ahile kontrolüne alındı, duel kazanansız bitti. Spawna gönderildin."
   pearl-blocked: "&cDuel sırasında ender pearl kullanamazsın!"
 
   # ---- Duel sirasi
@@ -141,6 +144,7 @@ messages:
   queue-not-in: "&cDuel sırasında değilsin."
   queue-already: "&cZaten duel sırasındasın."
   queue-left-pvp: "&cPvP açık bir bölgeye girdiğin için duel sırasından çıkarıldın."
+  queue-left-control: "&eHile kontrolü başladığı için duel sırasından çıkarıldın."
   queue-left-duel: "&eBaşka bir duel başladığı için duel sırasından çıkarıldın."
   queue-need-safe-region: "&cDuel sırasına girmek için PvP kapalı bir bölgede olmalısın."
   queue-no-arena: "&cBoş arena yok! Hiç hazır arena bulunmuyor."
@@ -173,6 +177,9 @@ messages:
   arena-exists: "&cBu isimde bir arena zaten var: &e{arena}"
   arena-no-selection: "&cÖnce WorldEdit ile bir alan seç! (//wand)"
   arena-create-error: "&cArena kaydedilirken hata oluştu, konsola bak."
+  arena-save-error: "&cArena &e{arena} &cyedeği diske yazılamadı! Sunucu kapanınca kaybolur, konsola bak."
+  arena-too-big: "&cSeçim çok büyük: {blocks} blok (en fazla {max})."
+  arena-overlap: "&cSeçim &e{arena} &carenasıyla çakışıyor."
   arena-created: "&aArena &e{arena} &aoluşturuldu ve şematiği kaydedildi. &7({blocks} blok) &aŞimdi spawnları ayarla: &f/duel arena {arena} setspawn1/setspawn2"
   arena-not-found: "&cArena bulunamadı: &e{arena}"
   arena-busy: "&cArena şu an kullanımda: &e{arena}"

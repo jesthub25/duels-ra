@@ -6,6 +6,7 @@ import org.bukkit.World;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabExecutor;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jestron.duelsira.arena.ArenaManager;
@@ -14,9 +15,12 @@ import org.jestron.duelsira.command.DuelSiraCommand;
 import org.jestron.duelsira.duel.DuelManager;
 import org.jestron.duelsira.gui.GuiManager;
 import org.jestron.duelsira.gui.MenuListener;
+import org.jestron.duelsira.hook.HubThatHook;
+import org.jestron.duelsira.hook.RoseControlHook;
 import org.jestron.duelsira.hook.WorldGuardHook;
 import org.jestron.duelsira.kit.KitManager;
 import org.jestron.duelsira.listener.ArenaListener;
+import org.jestron.duelsira.listener.ControlListener;
 import org.jestron.duelsira.listener.DuelListener;
 import org.jestron.duelsira.listener.QueueListener;
 import org.jestron.duelsira.queue.NpcManager;
@@ -36,6 +40,8 @@ public final class DuelSira extends JavaPlugin {
     private QueueManager queueManager;
     private NpcManager npcManager;
     private GuiManager guiManager;
+    private final RoseControlHook rose = new RoseControlHook(this);
+    private final HubThatHook hubThat = new HubThatHook();
     private boolean started;
 
     public static DuelSira get() {
@@ -87,6 +93,7 @@ public final class DuelSira extends JavaPlugin {
         pm.registerEvents(new DuelListener(this), this);
         pm.registerEvents(new QueueListener(this), this);
         pm.registerEvents(new ArenaListener(this), this);
+        pm.registerEvents(new ControlListener(this), this);
 
         register("duel", new DuelCommand(this));
         register("duelsira", new DuelSiraCommand(this));
@@ -141,6 +148,24 @@ public final class DuelSira extends JavaPlugin {
         reloadConfig();
         kitManager.reload();
         npcManager.validateAll();
+    }
+
+    /** Oyuncu RoseAC hile kontrolunde mi (ya da kontrolu yapan yetkili mi). */
+    public boolean isInControl(Player p) {
+        return rose.isInControl(p);
+    }
+
+    /** Hile kontrolundeyse duelini bitirir ve siradan cikarir. @return kontrolde mi */
+    public boolean checkControl(Player p) {
+        if (!rose.isInControl(p)) return false;
+        queueManager.pullForControl(p);
+        duelManager.pullForControl(p);
+        return true;
+    }
+
+    /** HubThat'te ayarli spawn; yoksa null. */
+    public Location getHubThatSpawn(World from) {
+        return hubThat.find(from, l -> arenaManager.getArenaAt(l) == null);
     }
 
     public Location getLobbyLocation() {

@@ -7,6 +7,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Ageable;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -201,6 +202,13 @@ public final class NpcManager {
         try {
             Entity e = loc.getWorld().spawn(loc, cls, ent -> configure(ent, d.id, loc));
             d.entity = e.getUniqueId();
+            // Orumcek binicisi, tavuk binen zombi gibi rastgele esler kalmasin
+            Entity mount = e.getVehicle();
+            if (mount != null) {
+                e.leaveVehicle();
+                mount.remove();
+            }
+            for (Entity rider : e.getPassengers()) rider.remove();
             return e;
         } catch (Exception ex) {
             plugin.getLogger().log(Level.WARNING, "NPC olusturulamadi: " + d.id, ex);
@@ -224,6 +232,7 @@ public final class NpcManager {
             le.setCollidable(false);
             le.setCanPickupItems(false);
         }
+        if (ent instanceof Ageable age) age.setAdult(); // rastgele yavru cikmasin
     }
 
     /** Oyuncuya en yakin NPC'yi (5 blok) kaldirir. */

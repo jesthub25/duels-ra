@@ -1,120 +1,18 @@
 // DuelSira uctan uca test: gercek Paper 1.20.1 sunucusu + 3 mineflayer botu
 'use strict';
-const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const mineflayer = require('mineflayer');
 const { Vec3 } = require('vec3');
-
-const SERVER_DIR = path.join(__dirname, '..', 'server');
-const results = [];
-const log = (...a) => console.log('[TEST]', ...a);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function check(cond, name) {
-  results.push({ name, ok: !!cond });
-  log(cond ? 'PASS' : 'FAIL', name);
-}
-
-// ------------------------------------------------------------------ sunucu
-const srv = spawn('java', ['-Xms1G', '-Xmx2G', '-Dfile.encoding=UTF-8', '-jar', 'paper.jar', '--nogui'], { cwd: SERVER_DIR });
-const consoleLines = [];
-const consoleWaiters = [];
-function onServerData(d) {
-  for (const raw of d.toString('utf8').split('\n')) {
-    const line = raw.replace(/\x1b\[[0-9;]*m/g, '').trimEnd();
-    if (!line) continue;
-    process.stdout.write('[SRV] ' + line + '\n');
-    consoleLines.push(line);
-    for (const w of [...consoleWaiters]) {
-      if (w.re.test(line)) {
-        consoleWaiters.splice(consoleWaiters.indexOf(w), 1);
-        w.resolve(line);
-      }
-    }
-  }
-}
-srv.stdout.on('data', onServerData);
-srv.stderr.on('data', onServerData);
-let serverExited = false;
-srv.on('exit', () => { serverExited = true; });
-
-function waitConsole(re, ms = 15000) {
-  return new Promise((resolve) => {
-    const w = { re, resolve };
-    consoleWaiters.push(w);
-    setTimeout(() => {
-      const i = consoleWaiters.indexOf(w);
-      if (i >= 0) { consoleWaiters.splice(i, 1); resolve(null); }
-    }, ms);
-  });
-}
-function cmd(c) { log('console>', c); srv.stdin.write(c + '\n'); }
-async function cmdExpect(c, re, ms = 10000) { const p = waitConsole(re, ms); cmd(c); return p; }
-
-// ------------------------------------------------------------------ botlar
-function makeBot(name) {
-  return new Promise((resolve, reject) => {
-    const b = mineflayer.createBot({ host: '127.0.0.1', port: 25565, username: name, version: '1.20.1', auth: 'offline' });
-    b.waiters = [];
-    b.on('messagestr', (m, pos) => {
-      if (pos === 'game_info') return; // action bar
-      console.log(`[${name}] ${m}`);
-      for (const w of [...b.waiters]) {
-        if (w.re.test(m)) { b.waiters.splice(b.waiters.indexOf(w), 1); w.resolve(m); }
-      }
-    });
-    b.on('kicked', (r) => console.log(`[${name}] KICKED`, r));
-    b.on('error', (e) => console.log(`[${name}] ERROR`, e && e.message));
-    b.once('spawn', () => {
-      // Botlar yerinde dursun: fizik kapali (geri itme/isinlanma sonrasi gecersiz paket gondermesinler)
-      b.physicsEnabled = false;
-      resolve(b);
-    });
-    setTimeout(() => reject(new Error(name + ' baglanamadi')), 60000);
-  });
-}
-function waitChat(b, re, ms = 8000) {
-  return new Promise((resolve) => {
-    const w = { re, resolve };
-    b.waiters.push(w);
-    setTimeout(() => {
-      const i = b.waiters.indexOf(w);
-      if (i >= 0) { b.waiters.splice(i, 1); resolve(null); }
-    }, ms);
-  });
-}
-function waitWindow(b, ms = 5000) {
-  return new Promise((resolve) => {
-    const h = (w) => resolve(w);
-    b.once('windowOpen', h);
-    setTimeout(() => { b.removeListener('windowOpen', h); resolve(null); }, ms);
-  });
-}
-const npcOf = (b) => b.nearestEntity((e) => e.name === 'villager');
-function useNpc(b) {
-  const e = npcOf(b);
-  if (!e) { log('NPC bulunamadi (' + b.username + ')'); return false; }
-  b.activateEntity(e);
-  return true;
-}
-const inArena = (b) => {
-  const p = b.entity.position;
-  return p.x >= 100 && p.x < 121 && p.z >= 100 && p.z < 121;
-};
-async function hasStrength(name) {
-  const r = await cmdExpect(`execute if entity @a[name=${name},nbt={ActiveEffects:[{Id:5}]}]`, /Test (passed|failed)/);
-  return !!(r && /passed/.test(r));
-}
-async function click(b, slot, mode = 0) {
-  try { await b.clickWindow(slot, 0, mode); } catch (e) { /* iptal edilen tiklama */ }
-}
+const {
+  SERVER_DIR, consoleLines, log, sleep, check, startServer, stopServer, waitConsole, cmd, cmdExpect, test,
+  makeBot, waitChat, waitWindow, npcOf, useNpc, inArena, hasStrength, click, run,
+} = require('./lib');
 
 // ------------------------------------------------------------------ senaryo
 async function main() {
-  const done = await waitConsole(/Done \(/, 300000);
+  const done = await startServer();
   check(done, 'Sunucu acildi');
-  check(consoleLines.some((l) => /DuelSira v1\.2\.0 aktif/.test(l)), 'DuelSira aktif oldu');
+  check(consoleLines.some((l) => /DuelSira v1\.3\.0 aktif/.test(l)), 'DuelSira aktif oldu');
   check(!consoleLines.some((l) => /Error occurred while enabling DuelSira/.test(l)), 'Enable hatasi yok');
 
   check(await cmdExpect('rg flag -w world __global__ pvp deny', /pvp/i), 'WorldGuard global pvp=deny');
@@ -178,7 +76,7 @@ async function main() {
   await sleep(2500);
   check(await cmdExpect('setblock 115 -61 115 minecraft:diamond_block', /Changed the block|Could not set/), 'Arena isaret blogu');
   check(await cmdExpect('setblock 108 -60 110 minecraft:chest{Items:[{Slot:0b,id:"minecraft:diamond",Count:1b}]}', /Changed the block/), 'Arenaya elmasli sandik');
-  const smartReady = waitConsole(/Arena 'test1' akilli sifirlama hazir/, 20000);
+  const smartReady = waitConsole(/Arena 'test1' yedegi hazir/, 20000);
   const p1 = waitChat(A, /position set|pozisyon/i);
   A.chat('//pos1 100,-61,100');
   await p1;
@@ -188,7 +86,7 @@ async function main() {
   const created = waitChat(A, /oluşturuldu ve şematiği/);
   A.chat('/duel olustur test1');
   check(await created, 'Arena olusturuldu');
-  check(await smartReady, 'Akilli sifirlama tablosu hazirlandi');
+  check(await smartReady, 'Arena yedegi bellekte hazir');
   cmd('tp BotA 109.5 -60 110.5 -90 0');
   await sleep(800);
   const s1 = waitChat(A, /spawn 1 ayarlandı/);
@@ -286,7 +184,7 @@ async function main() {
   check(await cmdExpect('setblock 115 -61 115 minecraft:air', /Changed the block/), 'Arena bozuldu (1)');
   check(await cmdExpect('setblock 116 -60 116 minecraft:gold_block', /Changed the block/), 'Arena bozuldu (2)');
 
-  const partial1 = waitConsole(/Arena 'test1': \d+\/\d+ bolum yeniden yuklendi/, 30000);
+  const partial1 = waitConsole(/Arena 'test1': \d+ blok geri yuklendi/, 30000);
   const won = waitChat(A, /Duelloyu kazandın/);
   const lost = waitChat(C, /Duelloyu kaybettin/);
   cmd('kill BotC');
@@ -302,7 +200,8 @@ async function main() {
   r = await cmdExpect('execute if entity @e[type=minecraft:item,x=100,y=-64,z=100,dx=21,dy=20,dz=21]', /Test (passed|failed)/);
   check(r && /failed/.test(r), 'Arenadaki yere dusen esyalar temizlendi');
   const pl1 = await partial1;
-  check(pl1 && /2\/4 bolum/.test(pl1), 'Sadece degisen bolumler yapistirildi (sandik NBT + bloklar) (' + pl1 + ')');
+  check(pl1 && /: [3-5] blok/.test(pl1), 'Yalnizca degisen bloklar yazildi: 2 blok + sandik (' + pl1 + ')');
+  check(!fs.existsSync(path.join(SERVER_DIR, 'plugins/DuelSira/arenas/test1.dirty')), 'Kirli isareti kalkti');
   r = await cmdExpect('execute if data block 108 -60 110 Items[{id:"minecraft:diamond"}]', /Test (passed|failed)/);
   check(r && /passed/.test(r), 'Sandik icerigi geri yuklendi (NBT)');
 
@@ -424,7 +323,7 @@ async function main() {
   check(await hasStrength('BotA'), 'Kuvvet I silinince (sut/totem) geri verildi');
   check(fs.readdirSync(path.join(SERVER_DIR, 'plugins/DuelSira/states')).length === 2, 'Envanter yedegi diske yazildi');
   await sleep(2500);
-  const noChange = waitConsole(/Arena 'test1': degisiklik yok, yapistirma atlandi/, 30000);
+  const noChange = waitConsole(/Arena 'test1': degisiklik yok, hicbir blok yazilmadi/, 30000);
   const kwon = waitChat(A, /Duelloyu kazandın/);
   cmd('kill BotB');
   check(await kwon, 'Kitli duel bitti');
@@ -450,10 +349,45 @@ async function main() {
 
   // --- Zorla tam sifirlama komutu
   const fullMsg = waitChat(A, /tam sıfırlama için sıraya alındı/);
-  const fullLog = waitConsole(/Arena 'test1': tam yapistirma/, 15000);
+  const fullLog = waitConsole(/Arena 'test1': .*\(tam kontrol\)/, 15000);
   A.chat('/duel arena test1 sifirla');
   check(await fullMsg, '/duel arena test1 sifirla');
-  check(await fullLog, 'Zorla tam yapistirma yapildi');
+  check(await fullLog, 'Zorla tam sifirlama yapildi');
+
+  // --- Ayni yere bos sandik: blok ayni gorunur, icerik yine de yedekten gelmeli
+  check(await cmdExpect('setblock 108 -60 110 minecraft:air', /Changed the block/), 'Sandik kaldirildi');
+  check(await cmdExpect('setblock 108 -60 110 minecraft:chest', /Changed the block/), 'Bos sandik kondu');
+  const refill = waitConsole(/Arena 'test1': .*\(tam kontrol\)/, 15000);
+  A.chat('/duel arena test1 sifirla');
+  await refill;
+  check(await test('if data block 108 -60 110 Items[{id:"minecraft:diamond"}]'), 'Bos sandigin icerigi yedekten geldi');
+
+  // --- Cakisan arena reddedilir, buyuk arena tick'lere yayilir
+  const select = async (a, b) => {
+    for (const [n, at] of [[1, a], [2, b]]) {
+      const w = waitChat(A, /position set|pozisyon/i);
+      A.chat(`//pos${n} ${at}`);
+      await w;
+    }
+  };
+  await select('115,-61,115', '130,-50,130');
+  const clash = waitChat(A, /test1 arenasıyla çakışıyor/);
+  A.chat('/duel olustur cakisan');
+  check(await clash, 'Cakisan arena reddedildi');
+  cmd('tp BotA 250 -50 250');
+  await sleep(4000);
+  await select('200,-61,200', '299,-32,299');
+  const bigReady = waitConsole(/Arena 'buyuk' yedegi hazir/, 60000);
+  A.chat('/duel olustur buyuk');
+  check(await bigReady, 'Buyuk arena yedeklendi (100x100x30)');
+  check(await cmdExpect('fill 220 -60 220 249 -51 249 minecraft:stone', /filled 9000/), '9000 blok konuldu');
+  const bigLog = waitConsole(/Arena 'buyuk': \d+ blok geri yuklendi/, 60000);
+  A.chat('/duel arena buyuk sifirla');
+  const bl2 = await bigLog;
+  check(bl2 && /: 9000 blok/.test(bl2), 'Buyuk arenada yalnizca 9000 degisen blok yazildi (' + bl2 + ')');
+  check(await test('if block 230 -55 230 minecraft:air'), 'Buyuk arena geri yuklendi');
+  cmd('tp BotA 3 -60 3');
+  await sleep(2000);
 
   // --- NPC korumasi
   cmd('kill @e[type=minecraft:villager]');
@@ -472,22 +406,7 @@ async function main() {
 
   A.quit(); B.quit(); C.quit();
   await sleep(1500);
-  cmd('stop');
-  for (let i = 0; i < 60 && !serverExited; i++) await sleep(1000);
-
-  const errs = consoleLines.filter((l) => /(ERROR|SEVERE|Exception|Could not pass event)/.test(l) && /duelsira|DuelSira/i.test(l));
-  errs.forEach((l) => log('HATA SATIRI:', l));
-  check(errs.length === 0, 'Konsolda DuelSira hatasi yok');
-
-  const failed = results.filter((x) => !x.ok);
-  log('====================================');
-  log(`SONUC: ${results.length - failed.length}/${results.length} basarili`);
-  failed.forEach((f) => log('BASARISIZ:', f.name));
-  process.exit(failed.length === 0 ? 0 : 1);
+  check(await stopServer(), 'Sunucu duzgun kapandi');
 }
 
-main().catch((e) => {
-  console.error(e);
-  try { srv.kill('SIGKILL'); } catch (_) { /* */ }
-  process.exit(2);
-});
+run(main);

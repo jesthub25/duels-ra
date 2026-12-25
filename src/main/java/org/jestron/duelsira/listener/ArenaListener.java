@@ -4,6 +4,9 @@ import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.TileState;
+import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Hanging;
+import org.bukkit.entity.ItemFrame;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -25,18 +28,27 @@ import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.LeavesDecayEvent;
 import org.bukkit.event.block.SignChangeEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityPlaceEvent;
+import org.bukkit.event.hanging.HangingBreakEvent;
+import org.bukkit.event.hanging.HangingPlaceEvent;
 import org.bukkit.event.inventory.BrewEvent;
 import org.bukkit.event.inventory.FurnaceBurnEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryPickupItemEvent;
+import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.world.StructureGrowEvent;
 import org.bukkit.inventory.Inventory;
 import org.jestron.duelsira.DuelSira;
+import org.jestron.duelsira.arena.Arena;
 import org.jestron.duelsira.arena.ArenaManager;
+
+import java.util.List;
 
 /**
  * Akilli arena sifirlama icin olay takibi.
@@ -108,6 +120,67 @@ public final class ArenaListener implements Listener {
         if (b == null || arenas.arenaAt(b) == null) return;
         // Sadece tile entity'ler (jukebox, kursu, kitaplik, saksi, fircalanabilir kum...)
         if (b.getState() instanceof TileState) arenas.markNbtChange(b);
+    }
+
+    // ------------------------------------------------------------------ yedekte olmayan zarar
+    // Duel surerken arenanin disi ve icindeki susler (cerceve, tablo, zirh standi) bozulamaz: bunlar yedekte yok.
+
+    private boolean active(Location l) {
+        Arena a = arenas.getArenaAt(l);
+        return a != null && a.isActive();
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFlowOut(BlockFromToEvent e) {
+        Arena from = arenas.arenaAt(e.getBlock());
+        if (from != null && from.isActive() && !from.contains(e.getToBlock())) e.setCancelled(true);
+    }
+
+    private void contain(Location at, List<Block> blocks) {
+        Arena from = arenas.getArenaAt(at);
+        if (from != null && from.isActive()) blocks.removeIf(b -> !from.contains(b));
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEntityBlast(EntityExplodeEvent e) {
+        contain(e.getLocation(), e.blockList());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockBlast(BlockExplodeEvent e) {
+        contain(e.getBlock().getLocation(), e.blockList());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onHangingBreak(HangingBreakEvent e) {
+        if (active(e.getEntity().getLocation())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onHangingPlace(HangingPlaceEvent e) {
+        if (active(e.getEntity().getLocation())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onStandPlace(EntityPlaceEvent e) {
+        if (e.getEntity() instanceof ArmorStand && active(e.getEntity().getLocation())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onDecorationDamage(EntityDamageEvent e) {
+        if ((e.getEntity() instanceof ArmorStand || e.getEntity() instanceof Hanging) && active(e.getEntity().getLocation())) {
+            e.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFrame(PlayerInteractEntityEvent e) {
+        if (e.getRightClicked() instanceof ItemFrame && active(e.getRightClicked().getLocation())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onStandUse(PlayerArmorStandManipulateEvent e) {
+        if (active(e.getRightClicked().getLocation())) e.setCancelled(true);
     }
 
     // ------------------------------------------------------------------ sifirlama sirasinda degisiklik
@@ -197,6 +270,8 @@ public final class ArenaListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent e) {
+        // Kirilip ayni yere ayni yonde konan sandik blok olarak ayni gorunur ama ici bostur
+        arenas.markNbtChange(e.getBlock());
         during(e.getBlock());
     }
 

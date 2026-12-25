@@ -1,6 +1,5 @@
 package org.jestron.duelsira.arena;
 
-import com.sk89q.worldedit.extent.clipboard.Clipboard;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -26,21 +25,6 @@ public final class Arena {
         RESETTING
     }
 
-    /**
-     * Schem'in arena koordinatlarina hizalanmis "olmasi gereken" hali.
-     * palette: benzersiz BlockData'lar, indices: her blok icin palet indeksi.
-     * Indeks sirasi: ((y - minY) * sizeZ + (z - minZ)) * sizeX + (x - minX)
-     */
-    static final class Expected {
-        final BlockData[] palette;
-        final char[] indices;
-
-        Expected(BlockData[] palette, char[] indices) {
-            this.palette = palette;
-            this.indices = indices;
-        }
-    }
-
     private final String name;
     private final String worldName;
     private final int minX, minY, minZ, maxX, maxY, maxZ;
@@ -48,20 +32,22 @@ public final class Arena {
     private final File dirtyFile;
     private StoredLocation spawn1, spawn2;
     private State state = State.FREE;
-    private volatile Clipboard clipboard;
-    private volatile Expected expected;
 
-    // ---- akilli sifirlama durumu (ana thread)
-    /** Olaylarla isaretlenen, NBT'si (sandik icerigi, tabela vb.) degismis olabilecek bolumler. */
-    private final Set<Long> nbtDirty = new HashSet<>();
+    // ---- yedek ve sifirlama durumu (ana thread)
+    /** Schem'den uretilen sablon; hazir degilse null ve arena kullanilamaz. */
+    private ArenaTemplate template;
+    /** Sablon arka planda hazirlaniyor. */
+    boolean loading;
+    /** Silindi: arka planda yazilan schem geri gelmesin. */
+    volatile boolean deleted;
+    /** Olaylarla isaretlenen, NBT'si (sandik icerigi, tabela vb.) degismis olabilecek bloklar. */
+    private final Set<Integer> nbtDirty = new HashSet<>();
     /** Sifirlama sirasinda arenada blok degisti mi (akan sivi vb.) -> tekrar kontrol. */
     boolean changedDuringReset;
-    /** Bir sonraki sifirlama tam yapistirma olsun. */
+    /** Bir sonraki sifirlamada butun NBT'li bloklar da yeniden yazilsin. */
     boolean forceFull;
-    /** Son tam yapistirmadan beri kac sifirlama yapildi. */
+    /** Son tam sifirlamadan beri kac sifirlama yapildi. */
     int resetsSinceFull;
-    /** Ayni sifirlamada kacinci kontrol turu. */
-    int resetAttempt;
 
     Arena(String name, String worldName, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, File folder) {
         this.name = name;
@@ -106,20 +92,12 @@ public final class Arena {
         return dirtyFile;
     }
 
-    public Clipboard getClipboard() {
-        return clipboard;
+    ArenaTemplate getTemplate() {
+        return template;
     }
 
-    void setClipboard(Clipboard clipboard) {
-        this.clipboard = clipboard;
-    }
-
-    Expected getExpected() {
-        return expected;
-    }
-
-    void setExpected(Expected expected) {
-        this.expected = expected;
+    void setTemplate(ArenaTemplate template) {
+        this.template = template;
     }
 
     public State getState() {
@@ -158,10 +136,14 @@ public final class Arena {
         return spawn2 == null ? null : spawn2.toLocation();
     }
 
-    /** Spawnlar ayarli, dunya yuklu ve schem mevcut mu. */
+    /** Duel oynanir ya da sifirlanir durumda mi. */
+    public boolean isActive() {
+        return state == State.IN_USE || state == State.RESETTING;
+    }
+
+    /** Spawnlar ayarli, dunya yuklu ve yedek (schem) hazir mi. Yedeksiz arenada duel baslatilmaz. */
     public boolean isReady() {
-        return getWorld() != null && getSpawn1() != null && getSpawn2() != null
-                && (clipboard != null || schemFile.exists());
+        return template != null && getWorld() != null && getSpawn1() != null && getSpawn2() != null;
     }
 
     public boolean isInside(Location loc) {
@@ -187,39 +169,24 @@ public final class Arena {
         return (long) getSizeX() * getSizeY() * getSizeZ();
     }
 
-    // ------------------------------------------------------------------ bolumler (16x16x16)
+    // ------------------------------------------------------------------ yedek
 
-    static long sectionKey(int sx, int sy, int sz) {
-        return ((long) (sx & 0x3FFFFF) << 42) | ((long) (sy & 0xFFFFF) << 22) | (sz & 0x3FFFFF);
-    }
-
-    static int keyX(long k) {
-        return (int) (k >> 42) << 10 >> 10;
-    }
-
-    static int keyY(long k) {
-        return (int) ((k >> 22) & 0xFFFFF) << 12 >> 12;
-    }
-
-    static int keyZ(long k) {
-        return (int) (k & 0x3FFFFF) << 10 >> 10;
-    }
-
-    /** Bolum sayisi (arena ile kesisen 16x16x16 bolumler). */
-    int sectionCount() {
-        return ((maxX >> 4) - (minX >> 4) + 1) * ((maxY >> 4) - (minY >> 4) + 1) * ((maxZ >> 4) - (minZ >> 4) + 1);
-    }
-
-    /** Blogun ve komsularinin bolumunu NBT-kirli olarak isaretler. */
+    /** Blogun ve komsularinin (cift sandik) NBT'si degismis olabilir. */
     void markNbtDirty(int x, int y, int z) {
+        if (template == null) {
+            forceFull = true;
+            return;
+        }
         for (int[] d : NEIGHBORS) {
             int nx = x + d[0], ny = y + d[1], nz = z + d[2];
-            if (contains(nx, ny, nz)) nbtDirty.add(sectionKey(nx >> 4, ny >> 4, nz >> 4));
+            if (!contains(nx, ny, nz)) continue;
+            int i = ((ny - minY) * getSizeZ() + (nz - minZ)) * getSizeX() + (nx - minX);
+            if (template.hasNbt(i)) nbtDirty.add(i);
         }
     }
 
-    Set<Long> drainNbtDirty() {
-        Set<Long> copy = new HashSet<>(nbtDirty);
+    Set<Integer> drainNbtDirty() {
+        Set<Integer> copy = new HashSet<>(nbtDirty);
         nbtDirty.clear();
         return copy;
     }

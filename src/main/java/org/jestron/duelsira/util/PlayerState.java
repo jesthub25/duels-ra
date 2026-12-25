@@ -7,6 +7,8 @@ import org.bukkit.inventory.ItemStack;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 
 /**
  * Duel oncesi oyuncu durumu.
@@ -44,7 +46,8 @@ public final class PlayerState {
         return contents != null;
     }
 
-    public void restore(Player p) {
+    /** Envanteri ve deneyimi geri verir (yalnizca kitli duelde saklanir). */
+    public void restoreInventory(Player p) {
         if (contents != null) {
             p.getInventory().clear();
             ItemStack[] copy = new ItemStack[contents.length];
@@ -56,6 +59,9 @@ public final class PlayerState {
             p.setExp(exp);
             p.updateInventory();
         }
+    }
+
+    public void restoreMode(Player p) {
         if (p.getGameMode() != gameMode) {
             p.setGameMode(gameMode);
         }
@@ -74,7 +80,10 @@ public final class PlayerState {
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
             throw new IOException("Klasor olusturulamadi: " + parent);
         }
-        y.save(file);
+        // Once gecici dosya: yazarken cokme yarim yedek birakmaz
+        File temp = new File(file.getPath() + ".yeni");
+        y.save(temp);
+        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
     }
 
     public static PlayerState load(File file) {
