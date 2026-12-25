@@ -384,7 +384,8 @@ async function main() {
   const bigLog = waitConsole(/Arena 'buyuk': \d+ blok geri yuklendi/, 60000);
   A.chat('/duel arena buyuk sifirla');
   const bl2 = await bigLog;
-  check(bl2 && /: 9000 blok/.test(bl2), 'Buyuk arenada yalnizca 9000 degisen blok yazildi (' + bl2 + ')');
+  // Tasin altinda kalan cim kendiliginden topraga donebilir: birkac blok fazla olabilir
+  check(bl2 && /: 90[0-4]\d blok/.test(bl2), 'Buyuk arenada yalnizca degisen ~9000 blok yazildi (' + bl2 + ')');
   check(await test('if block 230 -55 230 minecraft:air'), 'Buyuk arena geri yuklendi');
   cmd('tp BotA 3 -60 3');
   await sleep(2000);
