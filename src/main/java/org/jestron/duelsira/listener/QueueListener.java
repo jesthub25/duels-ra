@@ -7,6 +7,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.entity.CreeperPowerEvent;
 import org.bukkit.event.entity.EntityCombustEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -18,6 +20,7 @@ import org.bukkit.event.player.PlayerBucketEntityEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerShearEntityEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
@@ -87,6 +90,19 @@ public final class QueueListener implements Listener {
         queue.handleNpcClick(e.getPlayer());
     }
 
+    /** NPC'nin bariyeri: tiklama NPC'ye tiklama sayilir. */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onNpcBlock(PlayerInteractEvent e) {
+        if (!npcs.isSolid(e.getClickedBlock())) return;
+        e.setCancelled(true);
+        if (e.getAction() == Action.RIGHT_CLICK_BLOCK && e.getHand() == EquipmentSlot.HAND) queue.handleNpcClick(e.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onNpcBlockBreak(BlockBreakEvent e) {
+        if (npcs.isSolid(e.getBlock())) e.setCancelled(true);
+    }
+
     @EventHandler(priority = EventPriority.LOWEST)
     public void onNpcInteractAt(PlayerInteractAtEntityEvent e) {
         if (npcs.isNpc(e.getRightClicked())) e.setCancelled(true);
@@ -147,6 +163,7 @@ public final class QueueListener implements Listener {
 
     @EventHandler
     public void onEntitiesLoad(EntitiesLoadEvent e) {
+        npcs.removeOrphans(e.getEntities());
         if (!npcs.hasNpcIn(e.getChunk())) return;
         Bukkit.getScheduler().runTask(plugin, () -> {
             if (e.getChunk().isLoaded()) npcs.validateChunk(e.getChunk());

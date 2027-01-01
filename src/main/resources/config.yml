@@ -56,7 +56,8 @@ queue:
   strength: true
   # NPC'ye ust uste tiklama korumasi (milisaniye)
   click-cooldown-ms: 1000
-  # Setler oyun icinden eklenir: /duelsira set (setler.yml'de saklanir). Hic set yoksa siraya herkes girebilir.
+  # Setler oyun icinden eklenir: /duelsira set (setler.yml'de saklanir). Her set ayri bir siradir:
+  # oyuncu en cok parcasini giydigi setin sirasina girer. Hic set yoksa tek sira vardir ve herkes girebilir.
   sets:
     # Siraya girmek icin ayni setten en az kac parca giyili olmali (1-4)
     min-pieces: 1
@@ -67,6 +68,8 @@ queue:
 
 npc:
   name: "&6&lDUEL SIRASI &7(Sağ Tık)"
+  # NPC blok gibi kati olsun: icine girilemez, ustune cikilamaz (gorunmez bariyer konur, NPC kaldirilinca silinir)
+  solid: true
 
 messages:
   prefix: "&8[&cDuel&8] &r"
@@ -182,10 +185,12 @@ messages:
   queue-forbidden-item: "&cEnvanterinde &e{item} &cvarken duel sırasına giremezsin."
   queue-left-item: "&cEnvanterine &e{item} &caldığın için duel sırasından çıkarıldın."
   queue-need-set: "&cDuel sırasına girmek için üstünde en az {count} parça set giyili olmalı. &7Setler: {sets}"
-  queue-your-set: "&7Setin: {set} &7({count} parça). Aynı seti giyen rakip aranıyor."
+  queue-group-joined: "&r{set} &asırasına girdin! &7Bu sırada {size} kişi var. Çıkmak için NPC'ye tekrar tıkla."
+  queue-group-changed: "&7Setin değişti, artık &r{set} &7sırasındasın. Bu sırada {size} kişi var."
+  queue-declined-before: "&e{player} &7ile son eşleşmeniz reddedilmişti. Başka biriyle bir kez eşleşince tekrar eşleşebilirsiniz."
   queue-left-set: "&cÜstünde yeterli set parçası kalmadığı için duel sırasından çıkarıldın."
   queue-left-set-changed: "&cEşleştikten sonra setini değiştirdiğin için duel sırasından çıkarıldın."
-  queue-actionbar-set: "&7Setin: {set} &7({count} parça) &8| &7Aynı sette: &e{same} &8| &7Rakip aranıyor..."
+  queue-group-actionbar: "&r{set} &7sırası &8| &e{size} &7kişi &8| &7Rakip aranıyor..."
   queue-actionbar: "&aDuel sırasındasın &8| &7Sıra: &e{position}&7/&e{size} &8| &7Rakip aranıyor..."
   queue-actionbar-full: "&cTüm arenalar dolu! &7Boş arena bekleniyor... &8(&7Sırada {size} kişi&8)"
 

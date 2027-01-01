@@ -1,9 +1,10 @@
-// 1) v1.3.0'dan guncelleme: klasordeki hicbir sey kaybolmamali. 2) Set ile eslesme ve yasakli esya.
+// 1) v1.4.0'dan guncelleme: klasordeki hicbir sey kaybolmamali. 2) Set ile eslesme ve yasakli esya.
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { Vec3 } = require('vec3');
 const {
-  SERVER_DIR, consoleLines, log, sleep, check, startServer, stopServer, cmd, cmdExpect, waitConsole,
+  SERVER_DIR, consoleLines, log, sleep, check, startServer, stopServer, cmd, cmdExpect, waitConsole, test,
   makeBot, waitChat, waitWindow, openWindow, useNpc, inArena, click, until, run,
 } = require('./lib');
 
@@ -34,7 +35,7 @@ async function main() {
   const current = path.join(SERVER_DIR, 'plugins/DuelSira.jar');
   const fresh = fs.readFileSync(current);
   fs.copyFileSync(process.env.OLD_JAR, current);
-  check(await startServer() && consoleLines.some((l) => /DuelSira v1\.3\.0 aktif/.test(l)), 'Eski surum (v1.3.0) acildi');
+  check(await startServer() && consoleLines.some((l) => /DuelSira v1\.4\.0 aktif/.test(l)), 'Eski surum (v1.4.0) acildi');
   cmd('rg flag -w world __global__ pvp deny');
   let S = await makeBot('Yetkili');
   cmd('op Yetkili');
@@ -55,22 +56,25 @@ async function main() {
   await goto(S, 30.5, 30.5);
   await say(S, '/duel setlobby', /Lobi konumu/, 'Lobi');
   await say(S, '/duelsira kuvvet kapat', /Kapalı/, 'Kuvvet I kapatildi');
+  await say(S, '/duelsira set ekle &cEski', /Set oluşturuldu/, 'Eski surumde set eklendi');
+  await sleep(500);
   S.quit();
   await sleep(1000);
   check(await stopServer(), 'Eski surum kapandi');
   fs.writeFileSync(cfg, fs.readFileSync(cfg, 'utf8').replace(/queue-left: .*/, 'queue-left: "&eOZEL CIKIS YAZISI"'));
   const schem = fs.readFileSync(path.join(data, 'arenas/test1.schem'));
   const kits = read('duelkits.yml');
+  const sets = read('setler.yml');
 
   fs.writeFileSync(current, fresh); // yalnizca jar degisti
   const from = consoleLines.length;
   check(await startServer(), 'Yeni surum eski klasorle acildi');
   const since = (re) => consoleLines.slice(from).some((l) => re.test(l));
-  check(since(/DuelSira v1\.4\.0 aktif/) && since(/1 arena yuklendi/) && since(/1 kit yuklendi/) && since(/1 duel sirasi NPC'si yuklendi/), 'Arena, kit ve NPC duruyor');
+  check(since(/DuelSira v1\.5\.0 aktif/) && since(/1 duel sirasi seti yuklendi/) && since(/1 arena yuklendi/) && since(/1 kit yuklendi/) && since(/1 duel sirasi NPC'si yuklendi/), 'Arena, kit, set ve NPC duruyor');
   const now = fs.readFileSync(cfg, 'utf8');
   check(/OZEL CIKIS YAZISI/.test(now) && /strength: false/.test(now) && /^lobby:/m.test(now) && /response-time: 10/.test(now), 'config.yml ayarlari ve yazilar korunmus');
-  check(/min-pieces: 1/.test(now) && /- SHULKER_BOX/.test(now) && /set-created:/.test(now), 'Yeni ayarlar ayni dosyaya eklendi');
-  check(schem.equals(fs.readFileSync(path.join(data, 'arenas/test1.schem'))) && kits === read('duelkits.yml'), 'Arena yedegi ve kitler degismedi');
+  check(/solid: true/.test(now) && /queue-group-joined:/.test(now), 'Yeni ayarlar ayni dosyaya eklendi');
+  check(schem.equals(fs.readFileSync(path.join(data, 'arenas/test1.schem'))) && kits === read('duelkits.yml') && sets === read('setler.yml'), 'Arena yedegi, kitler ve setler degismedi');
 
   // ================================================================ Setler
   S = await makeBot('Yetkili');
@@ -89,6 +93,33 @@ async function main() {
   const quiet = async (b, re, ms, name) => check(!(await waitChat(b, re, ms)), name);
   await home();
   await say(S, '/duel arenalar', /test1 .*Evet/, 'Eski arena hazir');
+
+  await say(S, '/duelsira set sil Eski', /Set silindi/, 'Eski set silindi');
+
+  // --- NPC blok gibi kati
+  const isBlock = (x, y, z, b) => test(`if block ${x} ${y} ${z} minecraft:${b}`);
+  check(await isBlock(0, -60, 0, 'barrier') && await isBlock(0, -59, 0, 'barrier'), 'Eski surumden kalan NPC de kati oldu (2 blok)');
+  check(await isBlock(1, -60, 0, 'air') && await isBlock(0, -58, 0, 'air'), 'Yalnizca kendi blogu dolu');
+  const npcAt = (b, x, y, z) => b.blockAt(new Vec3(x, y, z));
+  let hitw = waitChat(A, /Duel sırasına girdin/);
+  await A.activateBlock(npcAt(A, 0, -59, 0)).catch((e) => log(e.message));
+  check(await hitw, 'NPC bloguna sag tik siraya aliyor');
+  await sleep(800);
+  hitw = waitChat(A, /OZEL CIKIS YAZISI/);
+  await A.activateBlock(npcAt(A, 0, -60, 0)).catch((e) => log(e.message));
+  check(await hitw, 'Tekrar sag tik siradan cikariyor');
+  await goto(S, 20.5, 20.5, -90);
+  await say(S, '/duelsira ekle iron_golem', /NPC'si oluşturuldu: npc2/, 'Ikinci NPC');
+  check(await until(() => Math.hypot(S.entity.position.x - 21.5, S.entity.position.z - 20.5) < 0.1), 'Ekleyen NPC nin onune alindi: ' + S.entity.position);
+  check(await isBlock(20, -60, 20, 'barrier') && await isBlock(20, -58, 20, 'barrier') && await isBlock(21, -60, 20, 'air'), 'Demir golem 3 blok yuksek, tek blok genis');
+  const golem = S.nearestEntity((e) => e.name === 'iron_golem');
+  check(golem && Math.abs(golem.position.x - 20.5) < 0.01 && Math.abs(golem.position.z - 20.5) < 0.01, 'Blogun tam ortasinda');
+  cmd('setblock 20 -60 20 minecraft:air');
+  check(await until(() => isBlock(20, -60, 20, 'barrier'), 8000), 'Silinen bariyer geri geldi');
+  await say(S, '/duelsira kaldır npc2', /NPC kaldırıldı: npc2/, 'NPC kaldirildi');
+  check(await isBlock(20, -60, 20, 'air') && await isBlock(20, -58, 20, 'air'), 'Bariyeri de silindi');
+  await goto(S, 5.5, 5.5);
+  await sleep(500);
 
   await join(A, /Duel sırasına girdin/, 'Hic set yokken eskisi gibi siraya girilir');
   await say(A, '/duelsira ayrıl', /OZEL CIKIS YAZISI/, 'Degistirilen yazi kullaniliyor');
@@ -150,12 +181,12 @@ async function main() {
   wear('BotC', { head: 'Odin', chest: 'Odin', legs: 'Odin', feet: 'Odin' });
   await sleep(1000);
   await say(S, '/duelsira set kontrol BotA', /BotA üzerinde: Odin \(2 parça\)/, 'Yetkili algilanan seti gorebiliyor');
-  await join(A, /Setin: Odin \(2 parça\)/, 'A: 2 Odin + 1 Yeti = Odin');
-  await join(B, /Setin: Yeti \(3 parça\)/, 'B: 3 Yeti + 1 Odin = Yeti');
-  await quiet(A, /eşleştin/, 3000, 'Farkli setler eslesmedi');
+  await join(A, /Odin sırasına girdin! Bu sırada 1 kişi/, 'A: 2 Odin + 1 Yeti = Odin sirasi');
+  await join(B, /Yeti sırasına girdin! Bu sırada 1 kişi/, 'B: 3 Yeti + 1 Odin = Yeti sirasi');
+  await quiet(A, /eşleştin/, 3000, 'Odin ve Yeti siralari karismiyor');
   let m = waitChat(A, /BotC oyuncusuyla eşleştin/);
   useNpc(C);
-  check(await m, 'Ayni set (Odin) eslesti');
+  check(await m, '2 parcali ile 4 parcali ayni Odin sirasinda eslesti');
 
   // --- Eslesme sorusu acikken shulker alma
   m = waitChat(C, /shulker kutusu aldığın için duel sırasından çıkarıldın/);
@@ -174,7 +205,7 @@ async function main() {
   // --- Sirada set degistirme (B Yeti olarak bekliyor)
   wear('BotA', { head: 'Odin', chest: 'Odin', legs: 'Yeti' });
   await sleep(1300);
-  await join(A, /Setin: Odin/, 'A tekrar Odin olarak sirada');
+  await join(A, /Odin sırasına girdin/, 'A tekrar Odin sirasinda');
   m = waitChat(A, /BotB oyuncusuyla eşleştin/);
   cmd(`item replace entity BotA armor.head with ${armor('Yeti', 'head')}`);
   check(await m, 'Sirada seti Yetiye donunce Yeti bekleyenle eslesti');
@@ -186,7 +217,7 @@ async function main() {
   cmd('clear BotB');
   check(await m, 'Zirhini cikaran siradan cikti');
 
-  // --- Parca sayisi yakin olan secilir: arena doluyken A(2) C(4) B(2) bekler
+  // --- Sira onceligi: arena doluyken A(2) C(4) B(2) sirayla girer, parca sayisina bakilmaz
   const full = (s) => ({ head: s, chest: s, legs: s, feet: s });
   wear('BotA', { head: 'Odin', chest: 'Odin' });
   wear('BotB', { legs: 'Odin', feet: 'Odin' });
@@ -203,21 +234,23 @@ async function main() {
   for (const b of [A, C, B]) { useNpc(b); await sleep(300); }
   D.chat('/duelsira hayır');
   const who = await pair;
-  check(who && /BotB/.test(who), 'A(2 parca) 4 parcali C yerine 2 parcali B ile eslesti (' + who + ')');
+  check(who && /BotC/.test(who), 'A(2 parca) sirada ikinci olan C(4 parca) ile eslesti (' + who + ')');
+  await join(D, /BotE ile son eşleşmeniz reddedilmişti/, 'Reddedilen kisiyle neden eslesmedigi soyleniyor');
+  useNpc(B); // B siradan ciksin
+  await sleep(500);
 
   // --- Duel basladiktan sonra kontrol yok
   m = waitChat(A, /Duel başlıyor/);
   A.chat('/duelsira evet');
   await sleep(300);
-  B.chat('/duelsira evet');
+  C.chat('/duelsira evet');
   check(await m, 'Duel basladi');
   cmd('give BotA minecraft:shulker_box 1');
-  cmd('item replace entity BotB armor.legs with minecraft:air');
-  cmd('item replace entity BotB armor.feet with minecraft:air');
+  for (const slot of Object.keys(TYPES)) cmd(`item replace entity BotC armor.${slot} with minecraft:air`);
   await sleep(6500);
-  check(inArena(A) && inArena(B), 'Duelde shulker ve set kontrolu yok');
+  check(inArena(A) && inArena(C), 'Duelde shulker ve set kontrolu yok');
   m = waitChat(A, /Duelloyu kazandın/);
-  cmd('kill BotB');
+  cmd('kill BotC');
   check(await m, 'Duel bitti');
   check(await until(() => near(A, 30.5, 30.5), 10000), 'Kazanan eski ayardaki lobiye gitti');
 

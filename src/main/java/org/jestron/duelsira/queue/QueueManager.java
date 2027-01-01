@@ -28,7 +28,8 @@ import java.util.UUID;
 /**
  * Duel sirasi.
  * - Siraya girmek/kalmak icin WorldGuard pvp=deny bolgede olmak gerekir.
- * - Set eklendiyse (/duelsira set) uzerinde set giyen girer; baskin seti ayni olanlar eslesir, parca sayisi en yakin olan secilir.
+ * - Her set (/duelsira set) ayri bir siradir. Oyuncu en cok parcasini giydigi setin sirasina girer ve parca sayisina
+ *   bakilmadan o siradaki ilk kisiyle eslesir. Hic set eklenmediyse tek sira vardir.
  * - Envanterinde yasakli esya (shulker) olan giremez; siradayken alirsa cikarilir. Duel baslayinca ve siradan cikinca bakilmaz.
  * - Eslesen iki oyuncuya sohbette [EVET] [HAYIR] sorulur.
  * - Ikisi de kabul ederse rastgele bos arenada duel baslar (varsayilan Kuvvet I, sadece admin degistirir).
@@ -66,7 +67,7 @@ public final class QueueManager {
     private final LinkedList<UUID> queue = new LinkedList<>();
     private final Set<UUID> queued = new HashSet<>();
     private final Map<UUID, Match> matches = new HashMap<>();
-    /** oyuncu -> reddettigi (ya da yanit vermedigi) oyuncu */
+    /** oyuncu -> reddettigi oyuncu */
     private final Map<UUID, UUID> declineBlock = new HashMap<>();
     private final Map<UUID, Long> clickCooldown = new HashMap<>();
     private final ForbiddenItems forbidden;
@@ -188,13 +189,34 @@ public final class QueueManager {
         remember(u, g);
         queue.addLast(u);
         queued.add(u);
-        Msg.send(p, "queue-joined", "size", queue.size());
-        if (g != null) Msg.send(p, "queue-your-set", "set", g.names(), "count", g.pieces());
+        if (g == null) Msg.send(p, "queue-joined", "size", queue.size());
+        else Msg.send(p, "queue-group-joined", "set", g.names(), "size", groupSize(g));
         p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 1f, 1.2f);
         if (!plugin.getArenaManager().hasFreeArena()) {
             Msg.send(p, "queue-arenas-full");
         }
         tryMatch();
+        if (queued.contains(u)) tellBlocked(p);
+    }
+
+    /** Ayni siradaki tek aday(lar) reddedilen kisiyse ikisine de neden eslesmediklerini soyler. */
+    private void tellBlocked(Player p) {
+        UUID u = p.getUniqueId();
+        Player rejected = null;
+        for (UUID v : queue) {
+            if (v.equals(u) || !sameGroup(u, v)) continue;
+            if (!declined(u, v)) return; // baska aday var, arena bekleniyor
+            rejected = Bukkit.getPlayer(v);
+        }
+        if (rejected == null) return;
+        Msg.send(p, "queue-declined-before", "player", rejected.getName());
+        Msg.send(rejected, "queue-declined-before", "player", p.getName());
+    }
+
+    private int groupSize(Gear g) {
+        int n = 0;
+        for (UUID v : queue) if (g.shares(gear.get(v))) n++;
+        return n;
     }
 
     public void leave(Player p) {
@@ -348,7 +370,7 @@ public final class QueueManager {
             }
         } else if (!now.equals(before)) {
             if (before == null || !now.top().equals(before.top())) {
-                Msg.send(p, "queue-your-set", "set", now.names(), "count", now.pieces());
+                Msg.send(p, "queue-group-changed", "set", now.names(), "size", groupSize(now));
             }
             onArenaFreed(); // eslesmeyi bir sonraki tick'te yeniden dene
         }
@@ -380,15 +402,17 @@ public final class QueueManager {
     }
 
     private boolean compatible(UUID x, UUID y) {
-        if (y.equals(declineBlock.get(x)) || x.equals(declineBlock.get(y))) return false;
+        return !declined(x, y) && sameGroup(x, y);
+    }
+
+    private boolean declined(UUID x, UUID y) {
+        return y.equals(declineBlock.get(x)) || x.equals(declineBlock.get(y));
+    }
+
+    private boolean sameGroup(UUID x, UUID y) {
         if (!plugin.getSetManager().isActive()) return true;
         Gear g = gear.get(x);
         return g != null && g.shares(gear.get(y));
-    }
-
-    private int pieces(UUID u) {
-        Gear g = gear.get(u);
-        return g == null ? 0 : g.pieces();
     }
 
     public void tryMatch() {
@@ -405,18 +429,14 @@ public final class QueueManager {
             if (queue.size() < 2) return;
 
             UUID first = null, second = null;
-            // En uzun bekleyene, ayni setten parca sayisi en yakin olan; esitlikte once gelen
+            // En uzun bekleyen, kendi sirasindaki ilk uygun kisiyle
             List<UUID> waiting = new ArrayList<>(queue);
             for (int i = 0; i < waiting.size() && first == null; i++) {
                 UUID x = waiting.get(i);
-                int best = Integer.MAX_VALUE;
-                for (int j = i + 1; j < waiting.size() && best > 0; j++) {
-                    UUID y = waiting.get(j);
-                    int gap = Math.abs(pieces(x) - pieces(y));
-                    if (gap < best && compatible(x, y)) {
-                        best = gap;
+                for (int j = i + 1; j < waiting.size() && first == null; j++) {
+                    if (compatible(x, waiting.get(j))) {
                         first = x;
-                        second = y;
+                        second = waiting.get(j);
                     }
                 }
             }
@@ -503,7 +523,6 @@ public final class QueueManager {
                     requeueFront(p);
                 }
             } else {
-                declineBlock.put(u, m.other(u));
                 if (p != null) Msg.send(p, "queue-timeout-removed");
             }
         }
@@ -632,9 +651,7 @@ public final class QueueManager {
                 Msg.actionBar(p, Msg.raw("queue-actionbar-full", "size", size));
             } else if (gear.containsKey(u)) {
                 Gear g = gear.get(u);
-                int same = 0;
-                for (UUID v : queue) if (g.shares(gear.get(v))) same++;
-                Msg.actionBar(p, Msg.raw("queue-actionbar-set", "set", g.names(), "count", g.pieces(), "same", same, "size", size));
+                Msg.actionBar(p, Msg.raw("queue-group-actionbar", "set", g.names(), "size", groupSize(g)));
             } else {
                 Msg.actionBar(p, Msg.raw("queue-actionbar", "position", pos, "size", size));
             }
