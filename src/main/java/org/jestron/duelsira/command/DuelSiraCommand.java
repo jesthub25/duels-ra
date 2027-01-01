@@ -1,5 +1,6 @@
 package org.jestron.duelsira.command;
 
+import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabExecutor;
@@ -8,6 +9,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.util.StringUtil;
 import org.jestron.duelsira.DuelSira;
 import org.jestron.duelsira.queue.NpcManager;
+import org.jestron.duelsira.set.Gear;
+import org.jestron.duelsira.set.GearSet;
 import org.jestron.duelsira.util.Msg;
 
 import java.util.ArrayList;
@@ -41,6 +44,7 @@ public final class DuelSiraCommand implements TabExecutor {
             for (String line : plugin.getConfig().getStringList("messages.help-queue")) p.sendMessage(Msg.color(line));
             if (p.hasPermission("duelsira.admin")) {
                 for (String line : plugin.getConfig().getStringList("messages.help-queue-admin")) p.sendMessage(Msg.color(line));
+                for (String line : plugin.getConfig().getStringList("messages.help-queue-sets")) p.sendMessage(Msg.color(line));
             }
             return true;
         }
@@ -89,6 +93,9 @@ public final class DuelSiraCommand implements TabExecutor {
                 plugin.saveConfig();
                 Msg.send(p, "queue-strength-set", "state", org.jestron.duelsira.duel.DuelManager.onOff(on));
             }
+            case "set", "setler" -> {
+                if (admin(p)) sets(p, args);
+            }
             case "liste" -> {
                 if (!admin(p)) return true;
                 List<NpcManager.NpcData> list = plugin.getNpcManager().list();
@@ -98,9 +105,43 @@ public final class DuelSiraCommand implements TabExecutor {
                             "x", (int) Math.floor(d.getX()), "y", (int) Math.floor(d.getY()), "z", (int) Math.floor(d.getZ()));
                 }
             }
-            default -> Msg.send(p, "usage", "usage", "/duelsira <evet|hayır|ayrıl|ekle|kaldır|liste|kuvvet>");
+            default -> Msg.send(p, "usage", "usage", "/duelsira <evet|hayır|ayrıl|ekle|kaldır|liste|kuvvet|set>");
         }
         return true;
+    }
+
+    private void sets(Player p, String[] args) {
+        String sub = args.length < 2 ? "" : norm(args[1]);
+        String rest = args.length < 3 ? "" : String.join(" ", Arrays.copyOfRange(args, 2, args.length)).trim();
+        switch (sub) {
+            case "" -> plugin.getSetMenus().openList(p, 0);
+            case "ekle" -> {
+                if (rest.isEmpty()) Msg.send(p, "usage", "usage", "/duelsira set ekle <isim>");
+                else plugin.getSetMenus().create(p, rest);
+            }
+            case "duzenle", "sil" -> {
+                GearSet s = rest.isEmpty() ? null : plugin.getSetManager().byName(rest);
+                if (s == null) {
+                    Msg.send(p, "set-not-found", "set", rest);
+                } else if (sub.equals("sil")) {
+                    plugin.getSetManager().delete(s);
+                    Msg.send(p, "set-deleted", "set", s.getDisplayName());
+                } else {
+                    plugin.getSetMenus().openEdit(p, s);
+                }
+            }
+            case "kontrol" -> {
+                Player who = rest.isEmpty() ? p : Bukkit.getPlayerExact(rest);
+                if (who == null) {
+                    Msg.send(p, "player-not-found");
+                    return;
+                }
+                Gear g = plugin.getSetManager().read(who);
+                if (g == null) Msg.send(p, "set-check-none", "player", who.getName());
+                else Msg.send(p, "set-check", "player", who.getName(), "set", g.names(), "count", g.pieces());
+            }
+            default -> Msg.send(p, "usage", "usage", "/duelsira set [ekle|düzenle|sil|kontrol]");
+        }
     }
 
     private boolean admin(Player p) {
@@ -117,7 +158,7 @@ public final class DuelSiraCommand implements TabExecutor {
         if (args.length == 1) {
             // Siraya girmek icin komut YOK: sadece NPC'ye sag tik.
             List<String> opts = new ArrayList<>(Arrays.asList("evet", "hayır", "ayrıl"));
-            if (admin) opts.addAll(Arrays.asList("ekle", "kaldır", "liste", "kuvvet"));
+            if (admin) opts.addAll(Arrays.asList("ekle", "kaldır", "liste", "kuvvet", "set"));
             String typed = norm(args[0]);
             for (String o : opts) {
                 if (norm(o).startsWith(typed)) out.add(o);
@@ -126,6 +167,10 @@ public final class DuelSiraCommand implements TabExecutor {
             String s = norm(args[0]);
             if (s.equals("ekle")) {
                 StringUtil.copyPartialMatches(args[1], NpcManager.getMobNames(), out);
+            } else if (s.equals("set")) {
+                for (String o : Arrays.asList("ekle", "düzenle", "sil", "kontrol")) {
+                    if (norm(o).startsWith(norm(args[1]))) out.add(o);
+                }
             } else if (s.equals("kuvvet")) {
                 for (String o : Arrays.asList("aç", "kapat")) {
                     if (norm(o).startsWith(norm(args[1]))) out.add(o);
@@ -136,6 +181,16 @@ public final class DuelSiraCommand implements TabExecutor {
                 for (NpcManager.NpcData d : plugin.getNpcManager().list()) ids.add(d.getId());
                 StringUtil.copyPartialMatches(args[1], ids, out);
             }
+        }
+        if (args.length == 3 && admin && norm(args[0]).equals("set")) {
+            String s = norm(args[1]);
+            List<String> names = new ArrayList<>();
+            if (s.equals("duzenle") || s.equals("sil")) {
+                for (GearSet g : plugin.getSetManager().getSets()) names.add(g.getPlainName());
+            } else if (s.equals("kontrol")) {
+                for (Player o : Bukkit.getOnlinePlayers()) if (p.canSee(o)) names.add(o.getName());
+            }
+            StringUtil.copyPartialMatches(args[2], names, out);
         }
         Collections.sort(out);
         return out;

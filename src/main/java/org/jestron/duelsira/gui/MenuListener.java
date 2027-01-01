@@ -12,6 +12,7 @@ import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
 import org.jestron.duelsira.DuelSira;
 
 import java.util.HashMap;
@@ -46,7 +47,10 @@ public final class MenuListener implements Listener {
         HumanEntity who = e.getWhoClicked();
         if (!(who instanceof Player p)) return;
         int raw = e.getRawSlot();
-        if (raw < 0 || raw >= top.getSize()) return;
+        if (raw < 0) return;
+        ItemStack own = raw >= top.getSize() && e.getCurrentItem() != null && !e.getCurrentItem().getType().isAir()
+                ? e.getCurrentItem().clone() : null;
+        if (raw >= top.getSize() && own == null) return;
         // Ayni menude cok hizli cift tiklamayi yok say (yeni acilan menu etkilenmez)
         long now = System.currentTimeMillis();
         Long last = lastClick.get(p.getUniqueId());
@@ -57,7 +61,8 @@ public final class MenuListener implements Listener {
         Bukkit.getScheduler().runTask(plugin, () -> {
             if (!p.isOnline()) return;
             if (menuOf(p.getOpenInventory().getTopInventory()) != menu) return;
-            menu.handleClick(p, raw);
+            if (own != null) menu.handleOwnClick(p, own);
+            else menu.handleClick(p, raw);
         });
     }
 

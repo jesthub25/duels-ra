@@ -15,6 +15,7 @@ import org.jestron.duelsira.command.DuelSiraCommand;
 import org.jestron.duelsira.duel.DuelManager;
 import org.jestron.duelsira.gui.GuiManager;
 import org.jestron.duelsira.gui.MenuListener;
+import org.jestron.duelsira.gui.SetMenus;
 import org.jestron.duelsira.hook.HubThatHook;
 import org.jestron.duelsira.hook.RoseControlHook;
 import org.jestron.duelsira.hook.WorldGuardHook;
@@ -23,8 +24,10 @@ import org.jestron.duelsira.listener.ArenaListener;
 import org.jestron.duelsira.listener.ControlListener;
 import org.jestron.duelsira.listener.DuelListener;
 import org.jestron.duelsira.listener.QueueListener;
+import org.jestron.duelsira.listener.SlotChangeListener;
 import org.jestron.duelsira.queue.NpcManager;
 import org.jestron.duelsira.queue.QueueManager;
+import org.jestron.duelsira.set.SetManager;
 import org.jestron.duelsira.storage.Database;
 
 import java.util.logging.Level;
@@ -40,6 +43,8 @@ public final class DuelSira extends JavaPlugin {
     private QueueManager queueManager;
     private NpcManager npcManager;
     private GuiManager guiManager;
+    private SetManager setManager;
+    private SetMenus setMenus;
     private final RoseControlHook rose = new RoseControlHook(this);
     private final HubThatHook hubThat = new HubThatHook();
     private boolean started;
@@ -81,6 +86,8 @@ public final class DuelSira extends JavaPlugin {
             npcManager = new NpcManager(this);
             npcManager.load();
             guiManager = new GuiManager(this);
+            setManager = new SetManager(this);
+            setMenus = new SetMenus(this);
             queueManager = new QueueManager(this, new WorldGuardHook());
             duelManager = new DuelManager(this);
         } catch (Throwable t) {
@@ -94,6 +101,14 @@ public final class DuelSira extends JavaPlugin {
         pm.registerEvents(new QueueListener(this), this);
         pm.registerEvents(new ArenaListener(this), this);
         pm.registerEvents(new ControlListener(this), this);
+        pm.registerEvents(setMenus, this);
+        try {
+            Class.forName("io.papermc.paper.event.player.PlayerInventorySlotChangeEvent");
+            pm.registerEvents(new SlotChangeListener(queueManager), this);
+            queueManager.setSlotEvents(true);
+        } catch (ClassNotFoundException e) {
+            getLogger().info("Paper degil: siradakilerin envanterine saniyede bir bakilacak.");
+        }
 
         register("duel", new DuelCommand(this));
         register("duelsira", new DuelSiraCommand(this));
@@ -147,6 +162,8 @@ public final class DuelSira extends JavaPlugin {
     public void reloadAll() {
         reloadConfig();
         kitManager.reload();
+        setManager.load();
+        queueManager.recheckAll();
         npcManager.validateAll();
     }
 
@@ -193,5 +210,7 @@ public final class DuelSira extends JavaPlugin {
     public DuelManager getDuelManager() { return duelManager; }
     public QueueManager getQueueManager() { return queueManager; }
     public NpcManager getNpcManager() { return npcManager; }
+    public SetManager getSetManager() { return setManager; }
+    public SetMenus getSetMenus() { return setMenus; }
     public GuiManager getGuiManager() { return guiManager; }
 }

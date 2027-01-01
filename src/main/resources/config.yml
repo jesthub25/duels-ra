@@ -56,6 +56,14 @@ queue:
   strength: true
   # NPC'ye ust uste tiklama korumasi (milisaniye)
   click-cooldown-ms: 1000
+  # Setler oyun icinden eklenir: /duelsira set (setler.yml'de saklanir). Hic set yoksa siraya herkes girebilir.
+  sets:
+    # Siraya girmek icin ayni setten en az kac parca giyili olmali (1-4)
+    min-pieces: 1
+  # Envanterinde bunlar olan siraya giremez; siradayken alirsa cikarilir. SHULKER_BOX butun renkleri kapsar. Kapatmak icin: []
+  forbidden-items:
+    - SHULKER_BOX
+    - BUNDLE
 
 npc:
   name: "&6&lDUEL SIRASI &7(Sağ Tık)"
@@ -169,6 +177,15 @@ messages:
   queue-start-failed: "&cDuel başlatılamadı, tekrar sıraya alındın."
   queue-strength-status: "&7Duel sırası Kuvvet I: {state}"
   queue-strength-set: "&aDuel sırası Kuvvet I ayarlandı: {state}"
+  item-shulker: "shulker kutusu"
+  item-bundle: "kese (bundle)"
+  queue-forbidden-item: "&cEnvanterinde &e{item} &cvarken duel sırasına giremezsin."
+  queue-left-item: "&cEnvanterine &e{item} &caldığın için duel sırasından çıkarıldın."
+  queue-need-set: "&cDuel sırasına girmek için üstünde en az {count} parça set giyili olmalı. &7Setler: {sets}"
+  queue-your-set: "&7Setin: {set} &7({count} parça). Aynı seti giyen rakip aranıyor."
+  queue-left-set: "&cÜstünde yeterli set parçası kalmadığı için duel sırasından çıkarıldın."
+  queue-left-set-changed: "&cEşleştikten sonra setini değiştirdiğin için duel sırasından çıkarıldın."
+  queue-actionbar-set: "&7Setin: {set} &7({count} parça) &8| &7Aynı sette: &e{same} &8| &7Rakip aranıyor..."
   queue-actionbar: "&aDuel sırasındasın &8| &7Sıra: &e{position}&7/&e{size} &8| &7Rakip aranıyor..."
   queue-actionbar-full: "&cTüm arenalar dolu! &7Boş arena bekleniyor... &8(&7Sırada {size} kişi&8)"
 
@@ -201,6 +218,22 @@ messages:
   kit-created: "&aKit &e{kit} &aenvanterinden oluşturuldu."
   kit-deleted: "&aKit silindi: &e{kit}"
   kit-not-found: "&cKit bulunamadı: &e{kit}"
+
+  # ---- Setler
+  set-ask-name: "&eSetin adını sohbete yaz &7(renk kodu kullanabilirsin). Vazgeçmek için: &fiptal"
+  set-input-cancelled: "&7Vazgeçildi."
+  set-invalid-name: "&cSet adı 1-32 karakter olmalı."
+  set-exists: "&cBu isimde bir set zaten var: &e{set}"
+  set-created: "&aSet oluşturuldu: {set}&a. Şimdi parçalarını ekle."
+  set-deleted: "&aSet silindi: {set}"
+  set-not-found: "&cSet bulunamadı: &e{set}"
+  set-not-armor: "&cBu bir zırh parçası değil."
+  set-piece-same: "&eBu parça zaten bu sette."
+  set-piece-other: "&cBu parça zaten {set} &csetinde."
+  set-full: "&cBir sete en fazla {max} parça eklenebilir."
+  set-worn-added: "&aÜstündeki {count} parça {set} &asetine eklendi."
+  set-check: "&e{player} &7üzerinde: {set} &7({count} parça)"
+  set-check-none: "&e{player} &7üzerinde yeterli set parçası yok."
 
   # ---- NPC
   npc-created: "&aDuel sırası NPC'si oluşturuldu: &e{id} &7({type})"
@@ -239,6 +272,26 @@ messages:
   gui-arena-option: "&eArena: &f{arena}"
   gui-arena-free: "&aMüsait"
   gui-arena-busy: "&cKullanımda"
+  gui-sets-title: "&8Duel Sırası Setleri"
+  gui-sets-new: "&a&lYENİ SET EKLE"
+  gui-sets-new-lore: "&7Adını sohbete yazarsın, sonra parçalarını eklersin."
+  gui-sets-min: "&eEn az parça: &f{count}"
+  gui-sets-min-lore: "&7Sıraya girmek için aynı setten en az bu kadar giyili olmalı."
+  gui-sets-count: "&7{count} parça"
+  gui-sets-empty: "&cParçası yok: sırada sayılmaz."
+  gui-sets-edit: "&eDüzenlemek için tıkla."
+  gui-set-title: "&8Set: {set}"
+  gui-set-help: "&e&lNasıl eklenir?"
+  gui-set-help-1: "&7Aşağıdaki envanterinden zırha tıkla: kopyası eklenir."
+  gui-set-help-2: "&7Eşyan sende kalır."
+  gui-set-help-3: "&7Parça türü, adı ve modeliyle tanınır."
+  gui-set-help-4: "&7Büyü ve dayanıklılık fark etmez."
+  gui-set-worn: "&b&lÜSTÜMDEKİLERİ EKLE"
+  gui-set-worn-lore: "&7Giydiğin zırh parçalarını bu sete ekler."
+  gui-set-rename: "&e&lADINI DEĞİŞTİR"
+  gui-set-delete: "&c&lSETİ SİL"
+  gui-set-delete-sure: "&4&lEMİN MİSİN? &cSilmek için tekrar tıkla"
+  gui-set-remove: "&cÇıkarmak için tıkla"
   gui-back: "&7&lGeri"
   gui-close: "&c&lKapat"
   gui-prev: "&e&lÖnceki Sayfa"
@@ -292,6 +345,9 @@ messages:
     - "&b/duelsira evet &7- Eşleşmeyi kabul et"
     - "&b/duelsira hayır &7- Eşleşmeyi reddet"
     - "&b/duelsira ayrıl &7- Sıradan çık"
+  help-queue-sets:
+    - "&c/duelsira set &7- Set menüsü: ekle, düzenle, sil"
+    - "&c/duelsira set kontrol [oyuncu] &7- Oyuncuda hangi set algılanıyor"
   help-queue-admin:
     - "&c/duelsira ekle <mob> &7- Bulunduğun bloğun ortasına NPC koy"
     - "&c/duelsira kaldır [npc] &7- NPC kaldır (tab: eklenen tüm NPC'ler, boş: en yakın)"

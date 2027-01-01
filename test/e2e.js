@@ -12,7 +12,7 @@ const {
 async function main() {
   const done = await startServer();
   check(done, 'Sunucu acildi');
-  check(consoleLines.some((l) => /DuelSira v1\.3\.0 aktif/.test(l)), 'DuelSira aktif oldu');
+  check(consoleLines.some((l) => /DuelSira v1\.4\.0 aktif/.test(l)), 'DuelSira aktif oldu');
   check(!consoleLines.some((l) => /Error occurred while enabling DuelSira/.test(l)), 'Enable hatasi yok');
 
   check(await cmdExpect('rg flag -w world __global__ pvp deny', /pvp/i), 'WorldGuard global pvp=deny');

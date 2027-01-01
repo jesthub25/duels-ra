@@ -1,6 +1,7 @@
 package org.jestron.duelsira.queue;
 
 import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitTask;
@@ -9,13 +10,17 @@ import org.jestron.duelsira.arena.Arena;
 import org.jestron.duelsira.duel.DuelInstance;
 import org.jestron.duelsira.duel.DuelManager;
 import org.jestron.duelsira.hook.WorldGuardHook;
+import org.jestron.duelsira.set.Gear;
+import org.jestron.duelsira.set.GearSet;
+import org.jestron.duelsira.set.SetManager;
 import org.jestron.duelsira.util.Msg;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedList;
-import java.util.ListIterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -23,6 +28,8 @@ import java.util.UUID;
 /**
  * Duel sirasi.
  * - Siraya girmek/kalmak icin WorldGuard pvp=deny bolgede olmak gerekir.
+ * - Set eklendiyse (/duelsira set) uzerinde set giyen girer; baskin seti ayni olanlar eslesir, parca sayisi en yakin olan secilir.
+ * - Envanterinde yasakli esya (shulker) olan giremez; siradayken alirsa cikarilir. Duel baslayinca ve siradan cikinca bakilmaz.
  * - Eslesen iki oyuncuya sohbette [EVET] [HAYIR] sorulur.
  * - Ikisi de kabul ederse rastgele bos arenada duel baslar (varsayilan Kuvvet I, sadece admin degistirir).
  * - Reddeden siradan cikar; karsi taraf siranin basina geri alinir.
@@ -62,13 +69,23 @@ public final class QueueManager {
     /** oyuncu -> reddettigi (ya da yanit vermedigi) oyuncu */
     private final Map<UUID, UUID> declineBlock = new HashMap<>();
     private final Map<UUID, Long> clickCooldown = new HashMap<>();
+    private final ForbiddenItems forbidden;
+    /** Siradaki/eslesmedeki oyuncularin baskin seti. */
+    private final Map<UUID, Gear> gear = new HashMap<>();
+    /** Seti eksik kalanlar: zirh degistirirken hemen atilmasin. */
+    private final Map<UUID, Long> noSetSince = new HashMap<>();
+    private final Set<UUID> changedInventories = new HashSet<>();
+    private boolean inspectScheduled;
+    private boolean slotEvents;
     private BukkitTask tickTask;
+    private static final long NO_SET_GRACE_MS = 3000L;
     private boolean matchScheduled;
     private int tickCounter;
 
     public QueueManager(DuelSira plugin, WorldGuardHook worldGuard) {
         this.plugin = plugin;
         this.worldGuard = worldGuard;
+        this.forbidden = new ForbiddenItems(plugin);
     }
 
     public void startTasks() {
@@ -151,9 +168,28 @@ public final class QueueManager {
             Msg.send(p, "queue-no-arena");
             return;
         }
+        String item = forbidden.find(p);
+        if (item != null) {
+            Msg.send(p, "queue-forbidden-item", "item", item);
+            return;
+        }
+        SetManager sets = plugin.getSetManager();
+        Gear g = sets.isActive() ? sets.read(p) : null;
+        if (g == null && sets.isActive()) {
+            StringBuilder names = new StringBuilder();
+            for (GearSet s : sets.getSets()) {
+                if (s.getPieces().isEmpty()) continue;
+                if (names.length() > 0) names.append(ChatColor.GRAY).append(", ");
+                names.append(s.getDisplayName());
+            }
+            Msg.send(p, "queue-need-set", "count", sets.minPieces(), "sets", names);
+            return;
+        }
+        remember(u, g);
         queue.addLast(u);
         queued.add(u);
         Msg.send(p, "queue-joined", "size", queue.size());
+        if (g != null) Msg.send(p, "queue-your-set", "set", g.names(), "count", g.pieces());
         p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 1f, 1.2f);
         if (!plugin.getArenaManager().hasFreeArena()) {
             Msg.send(p, "queue-arenas-full");
@@ -232,6 +268,106 @@ public final class QueueManager {
         }
     }
 
+    // ================================================================== Set ve yasakli esya
+
+    /** Paper'in envanter olayi varsa saniyelik taramaya gerek kalmaz. */
+    public void setSlotEvents(boolean on) {
+        this.slotEvents = on;
+    }
+
+    private void remember(UUID u, Gear g) {
+        noSetSince.remove(u);
+        if (g == null) gear.remove(u);
+        else gear.put(u, g);
+    }
+
+    /** Siradaki oyuncunun envanteri degisti; ayni tick'teki degisiklikler tek seferde bakilir. */
+    public void inventoryChanged(Player p) {
+        if (!isTracked(p.getUniqueId())) return;
+        changedInventories.add(p.getUniqueId());
+        if (inspectScheduled || !plugin.isEnabled()) return;
+        inspectScheduled = true;
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            inspectScheduled = false;
+            Set<UUID> now = new HashSet<>(changedInventories);
+            changedInventories.clear();
+            for (UUID u : now) {
+                Player q = Bukkit.getPlayer(u);
+                if (q != null) inspect(q, false);
+            }
+        });
+    }
+
+    /** Setler ya da ayarlar degisti. */
+    public void recheckAll() {
+        Set<UUID> all = new HashSet<>(queued);
+        all.addAll(matches.keySet());
+        for (UUID u : all) {
+            Player p = Bukkit.getPlayer(u);
+            if (p != null) inventoryChanged(p);
+        }
+    }
+
+    /**
+     * Siradaki/eslesmedeki oyuncunun envanterine ve setine bakar; uymuyorsa cikarir.
+     *
+     * @param strict set eksikse bekleme suresi taninmaz (duel baslamak uzere)
+     * @return hala sirada/eslesmede mi
+     */
+    private boolean inspect(Player p, boolean strict) {
+        UUID u = p.getUniqueId();
+        if (!isTracked(u)) return false;
+        String item = forbidden.find(p);
+        if (item != null) {
+            Msg.send(p, "queue-left-item", "item", item);
+            drop(u);
+            return false;
+        }
+        if (!plugin.getSetManager().isActive()) {
+            remember(u, null);
+            return true;
+        }
+        Gear before = gear.get(u);
+        Gear now = plugin.getSetManager().read(p);
+        if (now == null) {
+            gear.remove(u); // bu halde eslesemez
+            long since = noSetSince.computeIfAbsent(u, k -> System.currentTimeMillis());
+            if (!strict && System.currentTimeMillis() - since < NO_SET_GRACE_MS) return true;
+            Msg.send(p, "queue-left-set");
+            drop(u);
+            return false;
+        }
+        remember(u, now);
+        Match m = matches.get(u);
+        if (m != null) {
+            Gear other = gear.get(m.other(u));
+            if (other != null && !now.shares(other)) {
+                Msg.send(p, "queue-left-set-changed");
+                drop(u);
+                return false;
+            }
+        } else if (!now.equals(before)) {
+            if (before == null || !now.top().equals(before.top())) {
+                Msg.send(p, "queue-your-set", "set", now.names(), "count", now.pieces());
+            }
+            onArenaFreed(); // eslesmeyi bir sonraki tick'te yeniden dene
+        }
+        return true;
+    }
+
+    private void drop(UUID u) {
+        noSetSince.remove(u);
+        Match m = matches.get(u);
+        if (m != null) cancelMatchByLeaver(m, u);
+        else removeFromQueue(u);
+    }
+
+    /** Duel baslamadan son bakis: menudeki, imlecteki esyalar da envantere donmus olsun. */
+    private boolean readyToFight(Player p) {
+        p.closeInventory();
+        return inspect(p, true);
+    }
+
     // ================================================================== Eslesme
 
     public void onArenaFreed() {
@@ -244,7 +380,15 @@ public final class QueueManager {
     }
 
     private boolean compatible(UUID x, UUID y) {
-        return !y.equals(declineBlock.get(x)) && !x.equals(declineBlock.get(y));
+        if (y.equals(declineBlock.get(x)) || x.equals(declineBlock.get(y))) return false;
+        if (!plugin.getSetManager().isActive()) return true;
+        Gear g = gear.get(x);
+        return g != null && g.shares(gear.get(y));
+    }
+
+    private int pieces(UUID u) {
+        Gear g = gear.get(u);
+        return g == null ? 0 : g.pieces();
     }
 
     public void tryMatch() {
@@ -261,15 +405,18 @@ public final class QueueManager {
             if (queue.size() < 2) return;
 
             UUID first = null, second = null;
-            outer:
-            for (int i = 0; i < queue.size(); i++) {
-                UUID x = queue.get(i);
-                for (ListIterator<UUID> it = queue.listIterator(i + 1); it.hasNext(); ) {
-                    UUID y = it.next();
-                    if (compatible(x, y)) {
+            // En uzun bekleyene, ayni setten parca sayisi en yakin olan; esitlikte once gelen
+            List<UUID> waiting = new ArrayList<>(queue);
+            for (int i = 0; i < waiting.size() && first == null; i++) {
+                UUID x = waiting.get(i);
+                int best = Integer.MAX_VALUE;
+                for (int j = i + 1; j < waiting.size() && best > 0; j++) {
+                    UUID y = waiting.get(j);
+                    int gap = Math.abs(pieces(x) - pieces(y));
+                    if (gap < best && compatible(x, y)) {
+                        best = gap;
                         first = x;
                         second = y;
-                        break outer;
                     }
                 }
             }
@@ -335,6 +482,7 @@ public final class QueueManager {
             tryMatch();
             return;
         }
+        if (!inspect(p, true)) return;
         if (!m.accepted.add(u)) {
             Msg.send(p, "queue-already-accepted");
             return;
@@ -377,9 +525,11 @@ public final class QueueManager {
     }
 
     private void startMatch(Match m) {
-        closeMatch(m);
         Player pa = Bukkit.getPlayer(m.a);
         Player pb = Bukkit.getPlayer(m.b);
+        // Biri cikarilirsa eslesme kapanir ve digeri siranin basina doner
+        if (pa != null && !readyToFight(pa) || pb != null && !readyToFight(pb) || m.closed) return;
+        closeMatch(m);
         boolean started = false;
         if (pa != null && pb != null && m.arena.getState() == Arena.State.RESERVED) {
             started = plugin.getDuelManager().startDuel(pa, pb, m.arena, null,
@@ -417,6 +567,19 @@ public final class QueueManager {
             Msg.send(p, "queue-left-pvp");
             return;
         }
+        String item = forbidden.find(p);
+        if (item != null) {
+            Msg.send(p, "queue-left-item", "item", item);
+            return;
+        }
+        if (plugin.getSetManager().isActive()) {
+            Gear g = plugin.getSetManager().read(p);
+            if (g == null) {
+                Msg.send(p, "queue-left-set");
+                return;
+            }
+            remember(u, g);
+        }
         queue.addFirst(u);
         queued.add(u);
         Msg.send(p, "queue-requeued");
@@ -425,8 +588,24 @@ public final class QueueManager {
     // ================================================================== Periyodik
 
     private void tick() {
-        if (queued.isEmpty() && matches.isEmpty()) return;
+        if (queued.isEmpty() && matches.isEmpty()) {
+            gear.clear();
+            noSetSince.clear();
+            return;
+        }
         tickCounter++;
+        gear.keySet().removeIf(u -> !isTracked(u));
+        noSetSince.keySet().removeIf(u -> !isTracked(u));
+        // Paper'da yalnizca seti eksik kalanlar; 5 saniyede bir guvenlik icin herkes
+        Set<UUID> look = new HashSet<>(noSetSince.keySet());
+        if (!slotEvents || tickCounter % 5 == 0) {
+            look.addAll(queued);
+            look.addAll(matches.keySet());
+        }
+        for (UUID u : look) {
+            Player p = Bukkit.getPlayer(u);
+            if (p != null) inspect(p, false);
+        }
         // Bolge kontrolu (hareket dinleyicisinin kacirdigi durumlar, bayrak degisiklikleri)
         for (UUID u : new HashSet<>(queued)) {
             Player p = Bukkit.getPlayer(u);
@@ -451,6 +630,11 @@ public final class QueueManager {
             if (p == null) continue;
             if (!free) {
                 Msg.actionBar(p, Msg.raw("queue-actionbar-full", "size", size));
+            } else if (gear.containsKey(u)) {
+                Gear g = gear.get(u);
+                int same = 0;
+                for (UUID v : queue) if (g.shares(gear.get(v))) same++;
+                Msg.actionBar(p, Msg.raw("queue-actionbar-set", "set", g.names(), "count", g.pieces(), "same", same, "size", size));
             } else {
                 Msg.actionBar(p, Msg.raw("queue-actionbar", "position", pos, "size", size));
             }
@@ -466,5 +650,8 @@ public final class QueueManager {
         matches.clear();
         queue.clear();
         queued.clear();
+        gear.clear();
+        noSetSince.clear();
+        changedInventories.clear();
     }
 }

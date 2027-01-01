@@ -47,6 +47,10 @@ public abstract class Menu implements InventoryHolder {
         if (a != null) a.accept(p);
     }
 
+    /** Menu acikken oyuncunun kendi envanterindeki esyaya tiklamasi; esya yerinden oynamaz. */
+    void handleOwnClick(Player p, ItemStack item) {
+    }
+
     /** Menu kapandiginda. */
     public void onClose(Player p) {
     }
