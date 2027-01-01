@@ -1,3 +1,19 @@
+## DuelSira v1.4.0
+
+**Güncelleme:** Yalnızca jar'ı değiştirin, `plugins/DuelSira` klasörüne dokunmayın. Arenalar, NPC'ler, kitler, geçmiş ve ayarlar kalır; yeni ayarlar `config.yml`'e eklenir.
+
+### Duel sırası setleri
+- `/duelsira set` menüsünden set eklenir, düzenlenir, silinir. Zırha tıklayarak ya da giyileni ekleyerek.
+- Sıraya üstünde set giyili olanlar girer. En çok parçası giyili olan set oyuncunun setidir (2 Odin + 1 Yeti = Odin).
+- Aynı sete sahip oyuncular eşleşir, parça sayısı en yakın olan önce seçilir.
+- Sıradayken set değişirse yeni sete göre aranır. Eşleştikten sonra setini değiştiren çıkarılır.
+- Hiç set eklenmemişse sıra eskisi gibi çalışır.
+- `/duelsira set kontrol [oyuncu]` algılanan seti gösterir.
+
+### Yasaklı eşyalar
+- Envanterinde shulker kutusu olan sıraya giremez, sıradayken alırsa çıkarılır. Liste `queue.forbidden-items` ayarından değişir.
+- Envanter yalnızca sırada ve eşleşme sorusu açıkken, içine eşya girince kontrol edilir. Duel başlayınca ya da sıradan çıkınca kontrol yoktur.
+
 ## DuelSira v1.3.0
 
 ### RoseAC hile kontrolü bağlantısı

@@ -17,6 +17,18 @@ Paper/Spigot **1.20.1+** · Java 17 · Gereken pluginler: **WorldEdit** (veya FA
   - **15 saniye** içinde yanıt vermeyen taraf veya taraflar sıradan çıkarılır. Yanıt veren taraf sırada kalır.
 - Arenaların hepsi doluysa uyarı verir: *"Tüm arenalar dolu, boş arena bekleniyor"*. Hiç arena yoksa uyarır: *"Boş arena yok"*.
 
+### Duel sırası setleri
+- `/duelsira set` menüsünden set eklenir: **Yeni set ekle** → adını sohbete yaz → envanterindeki zırha tıkla ya da **Üstümdekileri ekle**. Eşya sende kalır, sete kopyası yazılır. Setler `setler.yml`'de durur.
+- Sıraya yalnızca üstünde set parçası **giyili** olanlar girer. Hiç set eklenmemişse herkes girebilir.
+- Oyuncunun seti, **en çok parçası giyili** olan settir: 2 Odin + 1 Yeti = Odin. Eşitse ikisiyle de eşleşebilir.
+- Yalnızca aynı sete sahip oyuncular eşleşir. Birden fazla aday varsa parça sayısı en yakın olan seçilir.
+- Parça; türü, adı ve model numarasıyla tanınır. Büyü, dayanıklılık ve lore içeriği fark etmez. Renkli adlı parçanın yerine örste ad verilmiş sahte parça geçmez (renksiz adlı parçada bu ayrım yapılamaz).
+- Sıradayken set değişirse yeni sete göre aranır; set kalmazsa 3 saniye sonra sıradan çıkarılır.
+- En az parça sayısı menüden ayarlanır (`queue.sets.min-pieces`, varsayılan 1).
+
+### Yasaklı eşyalar
+Envanterinde shulker kutusu (ve 1.21'deki bundle) olan sıraya giremez, sıradayken alırsa hemen çıkarılır. Liste: `queue.forbidden-items`. Kontrol yalnızca sıradaki ve eşleşme sorusu açık oyunculara yapılır; duel başlayınca ya da sıradan çıkınca yapılmaz.
+
 ### RoseAC hile kontrolü bağlantısı
 RoseAC kuruluysa kendiliğinden bağlanır, ayar gerekmez. `/kontrol <oyuncu>` (veya menü, Discord) ile oyuncu kontrole çekilince:
 - **Duelde ise:** duel kazanansız biter. Rakibi **HubThat'te ayarlı spawn'a** gönderilir (`/setspawn`). HubThat yoksa `/duel setlobby` noktasına, o da yoksa dünyanın doğma noktasına gider. Kontrol edilenin eşyaları düşmez; kitli duelde kit alınıp kendi envanteri geri verilir.
@@ -58,6 +70,8 @@ RoseAC kuruluysa kendiliğinden bağlanır, ayar gerekmez. `/kontrol <oyuncu>` (
 | `/duel reload` | Config yenile | duel.admin |
 | `/duelsira ekle <mob>` | Sıra NPC'si koy | duelsira.admin |
 | `/duelsira kaldır [npc]` | NPC kaldır (tab: eklenen tüm NPC'ler; boşsa en yakın) | duelsira.admin |
+| `/duelsira set` | Set menüsü: ekle, düzenle, sil | duelsira.admin |
+| `/duelsira set kontrol [oyuncu]` | Oyuncuda hangi set algılanıyor | duelsira.admin |
 | `/duelsira liste` | NPC listesi | duelsira.admin |
 | `/duelsira evet` / `hayır` / `ayrıl` | Eşleşmeyi yanıtla / sıradan çık | duelsira.use |
 | `/duelsira kuvvet <aç\|kapat>` | Sıra duellolarında Kuvvet I | duelsira.admin |
@@ -65,7 +79,7 @@ RoseAC kuruluysa kendiliğinden bağlanır, ayar gerekmez. `/kontrol <oyuncu>` (
 `duel.admin.bypass`: duel sırasında komut engelini atlar.
 
 ## Kurulum
-1. `DuelSira-1.3.0.jar` dosyasını `plugins/` klasörüne at. WorldEdit ve WorldGuard da kurulu olmalı.
+1. `DuelSira-1.4.0.jar` dosyasını `plugins/` klasörüne at. WorldEdit ve WorldGuard da kurulu olmalı.
 2. Sunucuyu başlat.
 3. `//wand` ile arena alanını seç, `/duel olustur arena1` yaz, sonra `setspawn1` ve `setspawn2` ile spawnları ayarla.
 4. Lobide WorldGuard ile `pvp deny` olan bir bölge belirle. Örnek: `/rg flag spawn pvp deny`
@@ -75,6 +89,9 @@ RoseAC kuruluysa kendiliğinden bağlanır, ayar gerekmez. `/kontrol <oyuncu>` (
 > Not: `difficulty=peaceful` ise düşman moblar (zombie vb.) oyun tarafından silinir. NPC olarak villager gibi barışçıl bir mob kullan.
 > Not: Plugin adında `ı` olamaz (Bukkit kuralı), bu yüzden plugin adı **DuelSira**. Komut hem `/duelsira` hem `/duelsıra` olarak çalışır.
 
+## Güncelleme
+Sunucuyu kapat, `plugins/` içindeki eski DuelSira jar'ını sil, yenisini koy, aç. `plugins/DuelSira` klasörüne dokunma: arenalar, NPC'ler, kitler, geçmiş ve ayarlar kalır, yeni ayarlar `config.yml`'e eklenir.
+
 ## Kaynak koddan derleme (.zip'ten .jar)
 
 Gerekenler: **JDK 17** ve **Maven 3.8+**.
@@ -82,13 +99,13 @@ Gerekenler: **JDK 17** ve **Maven 3.8+**.
 1. JDK 17 kur ([Adoptium Temurin 17](https://adoptium.net/temurin/releases/?version=17)). Kurulumda "Set JAVA_HOME" seçeneğini işaretle.
 2. Maven kur ([maven.apache.org/download.cgi](https://maven.apache.org/download.cgi)). Zip'i aç ve `bin` klasörünü PATH'e ekle.
 3. Kontrol et: `java -version` (17 görünmeli), `mvn -v`.
-4. `DuelSira-v1.3.0-source.zip` dosyasını aç ve klasöre gir (içinde `pom.xml` olan klasör).
+4. `DuelSira-v1.4.0-source.zip` dosyasını aç ve klasöre gir (içinde `pom.xml` olan klasör).
 5. Derle:
    ```
    mvn clean package
    ```
-6. Jar dosyası şuraya çıkar: `target/DuelSira-1.3.0.jar`
+6. Jar dosyası şuraya çıkar: `target/DuelSira-1.4.0.jar`
 
 IntelliJ IDEA ile: *File → Open → pom.xml → Open as Project*. Sağdaki Maven panelinde *Lifecycle → package* adımına çift tıkla.
 
-GitHub'a push edildiğinde Actions otomatik derler ve gerçek bir Paper 1.20.1 sunucusunda bot testlerini çalıştırır (`test/e2e.js`, RoseAC ve HubThat ile `test/kontrol.js`). `v*` etiketi atılırsa Release oluşturulur.
+GitHub'a push edildiğinde Actions otomatik derler ve gerçek bir Paper 1.20.1 sunucusunda bot testlerini çalıştırır (`test/e2e.js`, RoseAC ve HubThat ile `test/kontrol.js`, güncelleme ve setler için `test/set.js`). `v*` etiketi atılırsa Release oluşturulur.
