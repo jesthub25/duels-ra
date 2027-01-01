@@ -6,7 +6,7 @@ Paper/Spigot **1.20.1+** · Java 17 · Gereken pluginler: **WorldEdit** (veya FA
 ## Özellikler
 
 ### Duel Sırası (yeni)
-- `/duelsira ekle <mob>` (alias `/duelsıra`): tab'da Minecraft'taki tüm moblar listelenir. Mob, durduğun bloğun **tam ortasına** konur ve **baktığın yöne** döner. AI'si kapalıdır, sağa sola dönmez, hasar almaz, yanmaz, dönüşmez. Ticaret, binme ve kayış kullanılamaz. Biri silerse otomatik geri gelir.
+- `/duelsira ekle <mob>` (alias `/duelsıra`): tab'da Minecraft'taki tüm moblar listelenir. Mob, durduğun bloğun **tam ortasına** konur ve **baktığın yöne** döner. AI'si kapalıdır, sağa sola dönmez, hasar almaz, yanmaz, dönüşmez. Ticaret, binme ve kayış kullanılamaz. Biri silerse otomatik geri gelir. Blok gibi katıdır: yerine görünmez bariyer konur, içine girilemez, üstüne çıkılamaz; bariyere tıklamak da sıraya alır. NPC'yi `/duelsira kaldır` ile kaldırınca bariyer silinir (`npc.solid: false` ile kapatılır).
 - Sıraya **sadece NPC'ye sağ tıklayarak** girilir (komutla girilemez). Tekrar sağ tık atarsan sıradan çıkarsın.
 - Sırada kalmak için WorldGuard **pvp=deny** olan bir bölgede olmalısın. PvP açık bölgeye girersen sıradan atılırsın.
 - Eşleşince oyuncular hemen ışınlanmaz. Sohbette şu soru çıkar: *"X oyuncusuyla eşleştin! Kabul ediyor musun?"* **[EVET] [HAYIR]**
@@ -19,9 +19,11 @@ Paper/Spigot **1.20.1+** · Java 17 · Gereken pluginler: **WorldEdit** (veya FA
 
 ### Duel sırası setleri
 - `/duelsira set` menüsünden set eklenir: **Yeni set ekle** → adını sohbete yaz → envanterindeki zırha tıkla ya da **Üstümdekileri ekle**. Eşya sende kalır, sete kopyası yazılır. Setler `setler.yml`'de durur.
-- Sıraya yalnızca üstünde set parçası **giyili** olanlar girer. Hiç set eklenmemişse herkes girebilir.
-- Oyuncunun seti, **en çok parçası giyili** olan settir: 2 Odin + 1 Yeti = Odin. Eşitse ikisiyle de eşleşebilir.
-- Yalnızca aynı sete sahip oyuncular eşleşir. Birden fazla aday varsa parça sayısı en yakın olan seçilir.
+- **Her set ayrı bir sıradır:** Odin setini eklersen Odin sırası, Yeti'yi eklersen Yeti sırası olur.
+- Oyuncu, **en çok parçası giyili** olan setin sırasına kendiliğinden girer: yalnız Odin ya da 2 Odin + 1 Yeti = Odin sırası. Eşitse ikisinden de rakip bulabilir.
+- Aynı sıradaki ilk kişiyle eşleşir; kaç parçası olduğuna bakılmaz. Farklı sıralar karışmaz.
+- Üstünde hiçbir setten parça giyili olmayan giremez. Hiç set eklenmemişse tek sıra vardır, herkes girebilir.
+- Sıradaki tek kişi daha önce reddedilen kişiyse neden eşleşmedikleri ikisine de yazılır.
 - Parça; türü, adı ve model numarasıyla tanınır. Büyü, dayanıklılık ve lore içeriği fark etmez. Renkli adlı parçanın yerine örste ad verilmiş sahte parça geçmez (renksiz adlı parçada bu ayrım yapılamaz).
 - Sıradayken set değişirse yeni sete göre aranır; set kalmazsa 3 saniye sonra sıradan çıkarılır.
 - En az parça sayısı menüden ayarlanır (`queue.sets.min-pieces`, varsayılan 1).
@@ -79,7 +81,7 @@ RoseAC kuruluysa kendiliğinden bağlanır, ayar gerekmez. `/kontrol <oyuncu>` (
 `duel.admin.bypass`: duel sırasında komut engelini atlar.
 
 ## Kurulum
-1. `DuelSira-1.4.0.jar` dosyasını `plugins/` klasörüne at. WorldEdit ve WorldGuard da kurulu olmalı.
+1. `DuelSira-1.5.0.jar` dosyasını `plugins/` klasörüne at. WorldEdit ve WorldGuard da kurulu olmalı.
 2. Sunucuyu başlat.
 3. `//wand` ile arena alanını seç, `/duel olustur arena1` yaz, sonra `setspawn1` ve `setspawn2` ile spawnları ayarla.
 4. Lobide WorldGuard ile `pvp deny` olan bir bölge belirle. Örnek: `/rg flag spawn pvp deny`
@@ -99,12 +101,12 @@ Gerekenler: **JDK 17** ve **Maven 3.8+**.
 1. JDK 17 kur ([Adoptium Temurin 17](https://adoptium.net/temurin/releases/?version=17)). Kurulumda "Set JAVA_HOME" seçeneğini işaretle.
 2. Maven kur ([maven.apache.org/download.cgi](https://maven.apache.org/download.cgi)). Zip'i aç ve `bin` klasörünü PATH'e ekle.
 3. Kontrol et: `java -version` (17 görünmeli), `mvn -v`.
-4. `DuelSira-v1.4.0-source.zip` dosyasını aç ve klasöre gir (içinde `pom.xml` olan klasör).
+4. `DuelSira-v1.5.0-source.zip` dosyasını aç ve klasöre gir (içinde `pom.xml` olan klasör).
 5. Derle:
    ```
    mvn clean package
    ```
-6. Jar dosyası şuraya çıkar: `target/DuelSira-1.4.0.jar`
+6. Jar dosyası şuraya çıkar: `target/DuelSira-1.5.0.jar`
 
 IntelliJ IDEA ile: *File → Open → pom.xml → Open as Project*. Sağdaki Maven panelinde *Lifecycle → package* adımına çift tıkla.
 

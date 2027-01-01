@@ -1,3 +1,12 @@
+## DuelSira v1.5.0
+
+**Güncelleme:** Yalnızca jar'ı değiştirin, `plugins/DuelSira` klasörüne dokunmayın. Arenalar, setler, NPC'ler, kitler ve ayarlar kalır.
+
+- **Her set ayrı bir sıra:** Oyuncu en çok parçasını giydiği setin sırasına girer (Odin sırası, Yeti sırası...). Aynı sıradaki ilk kişiyle eşleşir, parça sayısına bakılmaz. Yazılar hangi sırada olduğunuzu ve o sırada kaç kişi olduğunu gösterir.
+- **NPC blok gibi katı:** İçine girilemez, üstüne çıkılamaz. Yerine görünmez bariyer konur, NPC kaldırılınca silinir. Eski NPC'ler de kendiliğinden katı olur. NPC koyan yetkili önüne alınır.
+- **Eşleşmeme nedeni yazılıyor:** Sıradaki tek kişi daha önce reddedilen kişiyse ikisine de söylenir. Süresinde yanıt vermemek artık red sayılmaz, aynı iki kişi yeniden eşleşebilir.
+- Uzaktan kaldırılan NPC'nin mobu dünyada kalıyordu. Bozuk `npcs.yml` üzerine yazılıp NPC'leri siliyordu, artık kopyası saklanıyor.
+
 ## DuelSira v1.4.0
 
 **Güncelleme:** Yalnızca jar'ı değiştirin, `plugins/DuelSira` klasörüne dokunmayın. Arenalar, NPC'ler, kitler, geçmiş ve ayarlar kalır; yeni ayarlar `config.yml`'e eklenir.
